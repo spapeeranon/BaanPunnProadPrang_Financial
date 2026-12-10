@@ -107,6 +107,16 @@ export default function FamilyFinancialTracker() {
   const [ageModalOpen, setAgeModalOpen] = useState<boolean>(false);
   const [categoryModalOpen, setCategoryModalOpen] = useState<boolean>(false);
   const [syncModalOpen, setSyncModalOpen] = useState<boolean>(false);
+  const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
+
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      window.location.href = '/login';
+    }
+  };
 
   // Persistence & Google Sheets Sync State
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('loading');
@@ -899,6 +909,17 @@ export default function FamilyFinancialTracker() {
               >
                 <i className="fa-solid fa-sliders text-slate-500" />
                 <span>เพิ่ม-ลดหมวดหมู่</span>
+              </button>
+
+              {/* Logout */}
+              <button
+                type="button"
+                disabled={isLoggingOut}
+                onClick={handleLogout}
+                className="flex items-center gap-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 px-3 py-1.5 rounded-xl text-xs font-medium transition active:scale-95 cursor-pointer disabled:opacity-60"
+              >
+                <i className="fa-solid fa-right-from-bracket" />
+                <span>{isLoggingOut ? 'กำลังออก...' : 'ออกจากระบบ'}</span>
               </button>
             </div>
           </div>
