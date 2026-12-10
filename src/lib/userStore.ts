@@ -324,3 +324,53 @@ export async function deleteUser(
   await saveRawUsers(nextUsers);
   return toPublicUser(target);
 }
+
+export async function changeUserPassword(input: {
+  username: string;
+  oldPassword: string;
+  newPassword: string;
+}): Promise<PublicUser> {
+  const cleanUsername = input.username.trim();
+  const { oldPassword, newPassword } = input;
+
+  if (!cleanUsername || !oldPassword) {
+    throw new Error('กรุณากรอกชื่อผู้ใช้และรหัสผ่านเดิม');
+  }
+  if (newPassword.length < 4) {
+    throw new Error('รหัสผ่านใหม่ต้องมีอย่างน้อย 4 ตัวอักษร');
+  }
+  if (newPassword === oldPassword) {
+    throw new Error('รหัสผ่านใหม่ต้องไม่ซ้ำกับรหัสผ่านเดิม');
+  }
+
+  const users = await loadRawUsers();
+  const idx = users.findIndex(
+    (u) => u.username.toLowerCase() === cleanUsername.toLowerCase()
+  );
+  if (idx === -1) {
+    throw new Error('ชื่อผู้ใช้หรือรหัสผ่านเดิมไม่ถูกต้อง');
+  }
+
+  const target = users[idx];
+  const validOld = await verifyPasswordHash(
+    oldPassword,
+    target.passwordSalt,
+    target.passwordHash
+  );
+  if (!validOld) {
+    throw new Error('ชื่อผู้ใช้หรือรหัสผ่านเดิมไม่ถูกต้อง');
+  }
+
+  const { hash, salt } = await hashPassword(newPassword);
+  const updated: StoredUser = {
+    ...target,
+    passwordHash: hash,
+    passwordSalt: salt,
+    updatedAt: new Date().toISOString(),
+  };
+
+  const nextUsers = [...users];
+  nextUsers[idx] = updated;
+  await saveRawUsers(nextUsers);
+  return toPublicUser(updated);
+}

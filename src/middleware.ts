@@ -4,7 +4,11 @@ import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth';
 export async function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
 
-  if (pathname === '/api/auth/login' || pathname === '/api/auth/logout') {
+  if (
+    pathname === '/api/auth/login' ||
+    pathname === '/api/auth/logout' ||
+    pathname === '/api/auth/reset-password'
+  ) {
     return NextResponse.next();
   }
 
