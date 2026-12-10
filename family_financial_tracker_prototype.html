@@ -1,0 +1,1969 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Family Financial Planner - ระบบบริหารสินทรัพย์ หนี้สิน รายได้ และประมาณการค่าใช้จ่ายครอบครัว</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js for Visualizations -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Google Fonts: Prompt -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Prompt', sans-serif;
+            background-color: #f8fafc;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        @keyframes pulse-once {
+            0% { background-color: rgba(59, 130, 246, 0.2); }
+            100% { background-color: transparent; }
+        }
+        .price-flash {
+            animation: pulse-once 1s ease-out;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased pb-20">
+
+    <!-- Top Navigation & Global Controls -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between py-3 gap-3">
+                <!-- Brand Title -->
+                <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white shadow-md">
+                            <i class="fa-solid fa-scale-balanced text-lg"></i>
+                        </div>
+                        <div>
+                            <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">Family Wealth & Financial Planner</h1>
+                            <p class="text-xs text-slate-500">สินทรัพย์ • หนี้สิน • รายได้ • ค่าใช้จ่ายจริง & ประมาณการอนาคต</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Global Action Controls -->
+                <div class="flex flex-wrap items-center gap-2">
+                    <!-- Exchange Rate Pill -->
+                    <div class="flex items-center gap-1.5 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
+                        <span class="text-slate-500 font-medium"><i class="fa-solid fa-globe text-blue-500 mr-1"></i>USD/THB:</span>
+                        <input type="number" id="usdRateInput" step="0.05" value="34.50" 
+                            class="w-14 bg-white border border-slate-300 rounded-lg px-1 py-0.5 text-center font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                            onchange="updateExchangeRate(this.value)">
+                        <span class="text-slate-500">฿</span>
+                    </div>
+
+                    <!-- Refresh Market Prices -->
+                    <button onclick="simulateLivePriceUpdate()"
+                        class="flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-xl text-xs font-medium transition active:scale-95">
+                        <i class="fa-solid fa-rotate" id="refreshIcon"></i>
+                        <span>อัปเดตราคาหุ้น/คริปโต</span>
+                    </button>
+
+                    <!-- Family Ages Settings -->
+                    <button onclick="openAgeModal()"
+                        class="flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-xl text-xs font-medium transition active:scale-95">
+                        <i class="fa-solid fa-cake-candles text-amber-600"></i>
+                        <span>ตั้งค่าอายุสมาชิก</span>
+                    </button>
+
+                    <!-- Manage Categories -->
+                    <button onclick="openCategoryModal()"
+                        class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-medium transition active:scale-95">
+                        <i class="fa-solid fa-sliders text-slate-500"></i>
+                        <span>เพิ่ม-ลดหมวดหมู่</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Family Member Selector Pills -->
+            <div class="flex items-center gap-2 overflow-x-auto no-scrollbar py-2.5 border-t border-slate-100" id="memberTabsContainer">
+                <!-- Tabs injected via JS -->
+            </div>
+        </div>
+    </header>
+
+    <!-- Toast Container -->
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2"></div>
+
+    <!-- Main Dashboard Container -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 space-y-6">
+
+        <!-- Active Member Context Banner -->
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+            <div class="flex items-center gap-3.5">
+                <div id="activeMemberAvatar" class="w-12 h-12 rounded-2xl flex items-center justify-center text-white text-xl font-bold shadow-sm shrink-0"></div>
+                <div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h2 id="activeMemberTitle" class="text-lg sm:text-xl font-bold text-slate-900">ภาพรวมทั้งครอบครัว</h2>
+                        <span id="activeMemberBadge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700">สมาชิก 5 คน</span>
+                        <span id="activeMemberAgeBadge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 hidden"></span>
+                    </div>
+                    <p id="activeMemberSubtitle" class="text-xs sm:text-sm text-slate-500 mt-0.5"></p>
+                </div>
+            </div>
+            <div class="flex items-center gap-3 border-t sm:border-t-0 pt-2.5 sm:pt-0 border-slate-100">
+                <div class="text-left sm:text-right">
+                    <span class="text-[11px] text-slate-400 block">อัปเดตราคาตลาดล่าสุด</span>
+                    <span id="lastUpdatedTimestamp" class="text-xs font-medium text-slate-600">วันนี้, 11:38:00 น.</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- TOP LEVEL SUMMARY: Net Worth & Annual Cashflow + 4 Pillars -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+            <!-- Left 5 Cols: Net Worth & Net Annual Cashflow -->
+            <div class="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+                <!-- Net Worth Card -->
+                <div class="bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white p-5 rounded-2xl shadow-md relative overflow-hidden">
+                    <div class="relative z-10">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-medium text-slate-300 uppercase tracking-wider">ความมั่งคั่งสุทธิ (Net Worth)</span>
+                            <span class="text-[11px] bg-white/10 px-2 py-0.5 rounded-md text-slate-200">สินทรัพย์ − หนี้สิน</span>
+                        </div>
+                        <h3 id="summaryNetWorth" class="text-2xl sm:text-3xl font-bold mt-1.5 tracking-tight">฿0.00</h3>
+                        <p id="summaryNetWorthSub" class="text-xs text-emerald-400 mt-2 font-medium"></p>
+                    </div>
+                    <i class="fa-solid fa-landmark absolute -right-3 -bottom-3 text-7xl text-white/5"></i>
+                </div>
+
+                <!-- Net Annual Cashflow Card -->
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">กระแสเงินสดสุทธิต่อปี (Net Cashflow)</span>
+                        <span class="text-[11px] bg-slate-100 px-2 py-0.5 rounded-md text-slate-600">รายได้ − ค่าใช้จ่ายจริง</span>
+                    </div>
+                    <div class="mt-1.5 flex items-baseline justify-between gap-2">
+                        <h3 id="summaryNetCashflow" class="text-2xl font-bold text-slate-900">฿0.00</h3>
+                        <span id="summarySavingsRate" class="text-xs font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700">ออม 0%</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1.5">เงินคงเหลือต่อปีสำหรับนำไปลงทุนเพิ่มหรือชำระหนี้</p>
+                </div>
+            </div>
+
+            <!-- Right 7 Cols: 4 Main Financial Pillars Cards -->
+            <div class="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <!-- Pillar 1: Assets -->
+                <div onclick="switchModuleTab('assets')" class="cursor-pointer bg-white hover:border-blue-400 p-4 rounded-2xl border border-slate-200 shadow-sm transition group">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">1. สินทรัพย์รวม (Assets)</span>
+                        <i class="fa-solid fa-arrow-up-right-from-square text-xs text-slate-300 group-hover:text-blue-500"></i>
+                    </div>
+                    <h4 id="pillarAssetsTotal" class="text-xl sm:text-2xl font-bold text-slate-900 mt-2.5">฿0.00</h4>
+                    <p id="pillarAssetsSub" class="text-xs text-slate-500 mt-1">ลงทุน 0% • ประกันภัย 0%</p>
+                </div>
+
+                <!-- Pillar 2: Liabilities -->
+                <div onclick="switchModuleTab('liabilities')" class="cursor-pointer bg-white hover:border-rose-400 p-4 rounded-2xl border border-slate-200 shadow-sm transition group">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-rose-600 bg-rose-50 px-2.5 py-1 rounded-lg">2. หนี้สินรวม (Liabilities)</span>
+                        <i class="fa-solid fa-arrow-up-right-from-square text-xs text-slate-300 group-hover:text-rose-500"></i>
+                    </div>
+                    <h4 id="pillarLiabilitiesTotal" class="text-xl sm:text-2xl font-bold text-rose-600 mt-2.5">฿0.00</h4>
+                    <p id="pillarLiabilitiesSub" class="text-xs text-slate-500 mt-1">กรมธรรม์ • บัตรเครดิต • รถยนต์</p>
+                </div>
+
+                <!-- Pillar 3: Annual Income -->
+                <div onclick="switchModuleTab('income')" class="cursor-pointer bg-white hover:border-emerald-400 p-4 rounded-2xl border border-slate-200 shadow-sm transition group">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">3. รายได้ต่อปี (Annual Income)</span>
+                        <i class="fa-solid fa-arrow-up-right-from-square text-xs text-slate-300 group-hover:text-emerald-500"></i>
+                    </div>
+                    <h4 id="pillarIncomeTotal" class="text-xl sm:text-2xl font-bold text-emerald-700 mt-2.5">฿0.00</h4>
+                    <p id="pillarIncomeSub" class="text-xs text-slate-500 mt-1">เฉลี่ยเดือนละ ฿0.00</p>
+                </div>
+
+                <!-- Pillar 4: Actual & Projected Expenses -->
+                <div onclick="switchModuleTab('expenses')" class="cursor-pointer bg-white hover:border-amber-400 p-4 rounded-2xl border border-slate-200 shadow-sm transition group">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg">4. ค่าใช้จ่ายจริง & ประมาณการ</span>
+                        <i class="fa-solid fa-arrow-up-right-from-square text-xs text-slate-300 group-hover:text-amber-500"></i>
+                    </div>
+                    <div class="mt-2">
+                        <div class="flex items-baseline justify-between">
+                            <span class="text-xs text-slate-500">จ่ายจริง/ปี:</span>
+                            <span id="pillarActualExpTotal" class="text-base font-bold text-slate-900">฿0.00</span>
+                        </div>
+                        <div class="flex items-baseline justify-between mt-0.5">
+                            <span class="text-xs text-slate-500">ประมาณการอนาคต:</span>
+                            <span id="pillarProjectedExpTotal" class="text-base font-bold text-amber-600">฿0.00</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 4 MAIN MODULE NAVIGATION TABS -->
+        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+            <div class="grid grid-cols-2 sm:grid-cols-4 border-b border-slate-200 bg-slate-50/70">
+                <button onclick="switchModuleTab('assets')" id="tabBtn-assets"
+                    class="module-tab-btn py-3.5 px-4 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 border-b-2 border-blue-600 text-blue-600 bg-white transition">
+                    <i class="fa-solid fa-chart-pie"></i>
+                    <span>1. สินทรัพย์ (Assets)</span>
+                </button>
+                <button onclick="switchModuleTab('liabilities')" id="tabBtn-liabilities"
+                    class="module-tab-btn py-3.5 px-4 text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+                    <i class="fa-solid fa-file-invoice-dollar"></i>
+                    <span>2. หนี้สิน (Liabilities)</span>
+                </button>
+                <button onclick="switchModuleTab('income')" id="tabBtn-income"
+                    class="module-tab-btn py-3.5 px-4 text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+                    <i class="fa-solid fa-hand-holding-dollar"></i>
+                    <span>3. รายได้ต่อปี (Income)</span>
+                </button>
+                <button onclick="switchModuleTab('expenses')" id="tabBtn-expenses"
+                    class="module-tab-btn py-3.5 px-4 text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition">
+                    <i class="fa-solid fa-calculator"></i>
+                    <span>4. ค่าใช้จ่าย & ประมาณการ</span>
+                </button>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- MODULE 1: ASSETS (สินทรัพย์)                               -->
+            <!-- ========================================================= -->
+            <div id="module-assets" class="p-5 sm:p-6 space-y-6">
+                <!-- Header & Action -->
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-900">พอร์ตสินทรัพย์และการลงทุน (Assets)</h3>
+                        <p class="text-xs text-slate-500">กลุ่มหุ้น กองทุน คริปโต คำนวณจาก Unit × ราคาล่าสุดอัตโนมัติ • กลุ่มประกันกรอกเป็นยอดเงินสะสม</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="filterAssetCatSelect" onchange="renderAssetsModule()" 
+                            class="bg-slate-50 border border-slate-300 text-slate-700 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="ALL">ทุกหมวดหมู่สินทรัพย์</option>
+                        </select>
+                        <button onclick="openAssetModal()"
+                            class="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-medium shadow-sm transition">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>เพิ่มสินทรัพย์</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Charts Row -->
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                    <div class="lg:col-span-5 bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex flex-col">
+                        <h4 class="text-sm font-bold text-slate-800 mb-2">สัดส่วนสินทรัพย์ตามหมวดหมู่</h4>
+                        <div class="relative flex-1 min-h-[220px]">
+                            <canvas id="assetCategoryChart"></canvas>
+                        </div>
+                    </div>
+                    <div class="lg:col-span-7 bg-slate-50/70 p-4 rounded-2xl border border-slate-200/80 flex flex-col">
+                        <h4 class="text-sm font-bold text-slate-800 mb-2" id="assetBarTitle">เปรียบเทียบสินทรัพย์รายบุคคล</h4>
+                        <div class="relative flex-1 min-h-[220px]">
+                            <canvas id="assetComparisonChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Category Quick Summary Grid -->
+                <div id="assetCategoryGrid" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5"></div>
+
+                <!-- Assets Table -->
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase">
+                                <th class="py-3 px-4">เจ้าของ</th>
+                                <th class="py-3 px-4">หมวดหมู่</th>
+                                <th class="py-3 px-4">ชื่อสินทรัพย์ / Ticker</th>
+                                <th class="py-3 px-4 text-right">จำนวน (Units)</th>
+                                <th class="py-3 px-4 text-right">ราคาล่าสุด / หน่วย</th>
+                                <th class="py-3 px-4 text-right">มูลค่ารวม (THB)</th>
+                                <th class="py-3 px-4 text-center">จัดการ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="assetsTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- MODULE 2: LIABILITIES (หนี้สิน)                           -->
+            <!-- ========================================================= -->
+            <div id="module-liabilities" class="p-5 sm:p-6 space-y-6 hidden">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-900">รายการหนี้สินและภาระผูกพัน (Liabilities)</h3>
+                        <p class="text-xs text-slate-500">ครอบคลุมหนี้สินกรมธรรม์ (แยกตามกรมธรรม์), หนี้สินบัตรเครดิต, หนี้สินเช่าซื้อรถยนต์ และหมวดหมู่เพิ่มเติม</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="filterDebtCatSelect" onchange="renderLiabilitiesModule()"
+                            class="bg-slate-50 border border-slate-300 text-slate-700 text-xs sm:text-sm rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-rose-500">
+                            <option value="ALL">ทุกหมวดหมู่หนี้สิน</option>
+                        </select>
+                        <button onclick="openDebtModal()"
+                            class="flex items-center gap-1.5 bg-rose-600 hover:bg-rose-700 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-medium shadow-sm transition">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>เพิ่มรายการหนี้สิน</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Liability Category Summary Cards -->
+                <div id="debtCategoryGrid" class="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-4 gap-3"></div>
+
+                <!-- Liabilities Table -->
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase">
+                                <th class="py-3 px-4">ผู้ถือภาระหนี้</th>
+                                <th class="py-3 px-4">หมวดหมู่หนี้สิน</th>
+                                <th class="py-3 px-4">รายละเอียด / เลขที่กรมธรรม์ / รุ่นรถ</th>
+                                <th class="py-3 px-4 text-right">ดอกเบี้ย / ผ่อนต่อเดือน</th>
+                                <th class="py-3 px-4 text-right">ยอดหนี้คงเหลือ (THB)</th>
+                                <th class="py-3 px-4 text-center">จัดการ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="debtsTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- MODULE 3: ANNUAL INCOME (รายได้รายบุคคล ต่อปี)            -->
+            <!-- ========================================================= -->
+            <div id="module-income" class="p-5 sm:p-6 space-y-6 hidden">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                        <h3 class="text-lg font-bold text-slate-900">โครงสร้างรายได้รายบุคคล ต่อปี (Annual Income)</h3>
+                        <p class="text-xs text-slate-500">บันทึกและเปรียบเทียบรายได้ต่อปีของสมาชิกแต่ละคนในครอบครัว</p>
+                    </div>
+                    <button onclick="openIncomeModal()"
+                        class="flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-medium shadow-sm transition self-start sm:self-auto">
+                        <i class="fa-solid fa-plus"></i>
+                        <span>เพิ่มรายการรายได้</span>
+                    </button>
+                </div>
+
+                <!-- Member Income Comparison Cards -->
+                <div id="memberIncomeSummaryGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3"></div>
+
+                <!-- Income Table -->
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table class="w-full text-left border-collapse">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase">
+                                <th class="py-3 px-4">สมาชิก</th>
+                                <th class="py-3 px-4">หมวดหมู่รายได้</th>
+                                <th class="py-3 px-4">แหล่งที่มา / รายละเอียด</th>
+                                <th class="py-3 px-4 text-right">เฉลี่ยต่อเดือน (THB)</th>
+                                <th class="py-3 px-4 text-right">รายได้รวมต่อปี (THB)</th>
+                                <th class="py-3 px-4 text-center">จัดการ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="incomesTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ========================================================= -->
+            <!-- MODULE 4: ACTUAL & PROJECTED EXPENSES (ค่าใช้จ่ายจริง & ประมาณการ) -->
+            <!-- ========================================================= -->
+            <div id="module-expenses" class="p-5 sm:p-6 space-y-8 hidden">
+                
+                <!-- SECTION 4.1: PROJECTED FUTURE EXPENSES (ประมาณการค่าใช้จ่ายระยะยาว) -->
+                <div class="bg-gradient-to-br from-amber-50/80 via-orange-50/40 to-white p-5 rounded-2xl border border-amber-200/80 space-y-5">
+                    <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-amber-200/60 pb-4">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="bg-amber-500 text-white text-xs font-bold px-2.5 py-0.5 rounded-lg">4.1 ประมาณการค่าใช้จ่ายอนาคต</span>
+                                <h3 class="text-lg font-bold text-slate-900">วางแผนภาระค่าใช้จ่ายระยะยาวของครอบครัว</h3>
+                            </div>
+                            <p class="text-xs text-slate-600 mt-1">
+                                • <b>พ่อและแม่ (สรายุทธ, มัลลิกา):</b> คำนวณค่าใช้จ่ายต่อบุคคลต่อปี ตั้งแต่ปัจจุบัน <b>จนถึงอายุ 60 ปี</b><br>
+                                • <b>ลูกทั้ง 3 คน (ภาคิน, ภณธร, ลลิษา):</b> คำนวณแยกเป็น <b>ค่าการศึกษา / ค่าประกัน / ค่าใช้จ่ายทั่วไป</b> ต่อปี ตั้งแต่ปัจจุบัน <b>จนถึงอายุ 22 ปี</b>
+                            </p>
+                        </div>
+                        <div class="bg-white px-4 py-3 rounded-xl border border-amber-200 shadow-sm text-left md:text-right shrink-0">
+                            <span class="text-xs text-slate-500 block">ยอดประมาณการค่าใช้จ่ายสะสมรวม</span>
+                            <span id="totalProjectedGrandBanner" class="text-xl sm:text-2xl font-bold text-amber-600">฿0.00</span>
+                        </div>
+                    </div>
+
+                    <!-- Parents Projection Cards (Until Age 60) -->
+                    <div id="parentsProjectionSection" class="space-y-3">
+                        <h4 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                            <i class="fa-solid fa-user-shield text-blue-600"></i>
+                            <span>ส่วนของพ่อและแม่: ประมาณการค่าใช้จ่ายต่อบุคคลต่อปี (ตั้งแต่ปัจจุบัน จนถึงอายุ 60 ปี)</span>
+                        </h4>
+                        <div id="parentsProjectionGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <!-- Injected via JS -->
+                        </div>
+                    </div>
+
+                    <!-- Children Projection Cards (Until Age 22, split into 3 sub-categories) -->
+                    <div id="childrenProjectionSection" class="space-y-3 pt-2">
+                        <h4 class="text-sm font-bold text-slate-800 flex items-center gap-2">
+                            <i class="fa-solid fa-graduation-cap text-emerald-600"></i>
+                            <span>ส่วนของลูกทั้ง 3 คน: ประมาณการค่าใช้จ่ายต่อคนต่อปี แยกตามหมวด (ตั้งแต่ปัจจุบัน จนถึงอายุ 22 ปี)</span>
+                        </h4>
+                        <div id="childrenProjectionGrid" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                            <!-- Injected via JS -->
+                        </div>
+                    </div>
+
+                    <!-- Summary Table of All 5 Members' Projections -->
+                    <div class="bg-white rounded-xl border border-amber-200/80 overflow-hidden">
+                        <div class="bg-amber-100/50 px-4 py-2.5 border-b border-amber-200/60 flex items-center justify-between">
+                            <span class="text-xs font-bold text-amber-900">ตารางสรุปภาระประมาณการค่าใช้จ่ายในอนาคตรายบุคคล</span>
+                            <span class="text-[11px] text-amber-700">*แก้ไขตัวเลขในช่องด้านบน ระบบจะคำนวณยอดสะสมให้อัตโนมัติ</span>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                                <thead>
+                                    <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+                                        <th class="py-2.5 px-4">สมาชิก</th>
+                                        <th class="py-2.5 px-4 text-center">อายุปัจจุบัน → เป้าหมาย</th>
+                                        <th class="py-2.5 px-4 text-center">ระยะเวลาคงเหลือ</th>
+                                        <th class="py-2.5 px-4 text-right">ค่าการศึกษา/ปี</th>
+                                        <th class="py-2.5 px-4 text-right">ค่าประกัน/ปี</th>
+                                        <th class="py-2.5 px-4 text-right">ค่าใช้จ่ายทั่วไป/ปี</th>
+                                        <th class="py-2.5 px-4 text-right">รวมต่อปี</th>
+                                        <th class="py-2.5 px-4 text-right text-amber-700">ยอดประมาณการสะสมรวม</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="projectionSummaryTableBody" class="divide-y divide-slate-100"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- SECTION 4.2: ACTUAL EXPENSES (ค่าใช้จ่ายจริงที่เกิดขึ้น) -->
+                <div class="space-y-4">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="bg-slate-800 text-white text-xs font-bold px-2.5 py-0.5 rounded-lg">4.2 ค่าใช้จ่ายจริง</span>
+                                <h3 class="text-lg font-bold text-slate-900">บันทึกค่าใช้จ่ายจริงรายบุคคล (Actual Expenses)</h3>
+                            </div>
+                            <p class="text-xs text-slate-500 mt-0.5">รายการค่าใช้จ่ายจริงที่เกิดขึ้นในปัจจุบัน (คำนวณเป็นยอดรวมต่อปีเพื่อนำไปหักลบกับรายได้)</p>
+                        </div>
+                        <button onclick="openActualExpenseModal()"
+                            class="flex items-center gap-1.5 bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-xl text-xs sm:text-sm font-medium shadow-sm transition self-start sm:self-auto">
+                            <i class="fa-solid fa-plus"></i>
+                            <span>เพิ่มค่าใช้จ่ายจริง</span>
+                        </button>
+                    </div>
+
+                    <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                        <table class="w-full text-left border-collapse">
+                            <thead>
+                                <tr class="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600 uppercase">
+                                    <th class="py-3 px-4">สมาชิก</th>
+                                    <th class="py-3 px-4">หมวดหมู่ค่าใช้จ่าย</th>
+                                    <th class="py-3 px-4">รายการ</th>
+                                    <th class="py-3 px-4 text-right">เฉลี่ยต่อเดือน (THB)</th>
+                                    <th class="py-3 px-4 text-right">ยอดจ่ายจริงต่อปี (THB)</th>
+                                    <th class="py-3 px-4 text-center">จัดการ</th>
+                                </tr>
+                            </thead>
+                            <tbody id="actualExpensesTableBody" class="divide-y divide-slate-100 text-sm"></tbody>
+                        </table>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- MODALS SECTION                                                        -->
+    <!-- ===================================================================== -->
+
+    <!-- MODAL 1: Add / Edit Asset -->
+    <div id="assetModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50">
+                <h3 id="assetModalTitle" class="font-bold text-slate-800 text-lg">เพิ่มรายการสินทรัพย์</h3>
+                <button onclick="closeModal('assetModal')" class="text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form id="assetForm" onsubmit="saveAsset(event)" class="p-6 space-y-4">
+                <input type="hidden" id="editAssetId">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">สมาชิก *</label>
+                        <select id="assetMemberSelect" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">หมวดหมู่สินทรัพย์ *</label>
+                        <select id="assetCategorySelect" required onchange="onAssetCategoryChange()" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm"></select>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">ชื่อสินทรัพย์ / Ticker Symbol *</label>
+                    <input type="text" id="assetSymbolInput" required placeholder="เช่น PTT, NVDA, BTC, SCBRM2, ประกันสุขภาพ AIA" 
+                        class="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
+                </div>
+
+                <!-- Market Asset Fields -->
+                <div id="marketFieldsContainer" class="space-y-3 bg-blue-50/60 p-4 rounded-xl border border-blue-100">
+                    <div class="grid grid-cols-2 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">จำนวนหน่วย (Units) *</label>
+                            <input type="number" id="assetUnitsInput" step="any" min="0" placeholder="0.00" oninput="calculateAssetModalPreview()"
+                                class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">สกุลเงินราคา</label>
+                            <select id="assetCurrencySelect" onchange="calculateAssetModalPreview()" class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm">
+                                <option value="THB">THB (บาท)</option>
+                                <option value="USD">USD (ดอลลาร์)</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label class="block text-xs font-semibold text-slate-700">ราคาล่าสุดต่อหน่วย *</label>
+                            <button type="button" onclick="mockFetchSinglePrice()" class="text-xs text-blue-600 hover:underline font-medium">
+                                <i class="fa-solid fa-bolt mr-1"></i>ดึงราคาล่าสุด
+                            </button>
+                        </div>
+                        <input type="number" id="assetPriceInput" step="any" min="0" placeholder="0.00" oninput="calculateAssetModalPreview()"
+                            class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm">
+                    </div>
+                </div>
+
+                <!-- Fixed / Insurance Fields -->
+                <div id="fixedFieldsContainer" class="hidden space-y-3 bg-purple-50/60 p-4 rounded-xl border border-purple-100">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">ยอดเงิน / มูลค่ากรมธรรม์สะสม (บาท) *</label>
+                        <input type="number" id="assetFixedAmountInput" step="any" min="0" placeholder="เช่น 250000" oninput="calculateAssetModalPreview()"
+                            class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm">
+                    </div>
+                </div>
+
+                <div class="bg-slate-900 text-white p-3 rounded-xl flex items-center justify-between">
+                    <span class="text-xs text-slate-300">มูลค่ารวมสุทธิ (THB):</span>
+                    <span id="modalCalculatedThb" class="text-base font-bold text-emerald-400">฿0.00</span>
+                </div>
+
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeModal('assetModal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm">ยกเลิก</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium">บันทึกสินทรัพย์</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 2: Add / Edit Liability (หนี้สิน) -->
+    <div id="debtModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-rose-50/60">
+                <h3 id="debtModalTitle" class="font-bold text-slate-800 text-lg">เพิ่มรายการหนี้สิน</h3>
+                <button onclick="closeModal('debtModal')" class="text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form id="debtForm" onsubmit="saveDebt(event)" class="p-6 space-y-4">
+                <input type="hidden" id="editDebtId">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">ผู้ถือภาระหนี้ *</label>
+                        <select id="debtMemberSelect" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">หมวดหมู่หนี้สิน *</label>
+                        <select id="debtCategorySelect" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm"></select>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">รายละเอียด (เช่น เลขที่กรมธรรม์ / ชื่อบัตร / รุ่นรถยนต์) *</label>
+                    <input type="text" id="debtNameInput" required placeholder="เช่น กู้กรมธรรม์ AIA #884920, บัตรเครดิต KBank, เช่าซื้อรถ SUV" 
+                        class="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">ยอดหนี้คงเหลือ (บาท) *</label>
+                        <input type="number" id="debtBalanceInput" required step="any" min="0" placeholder="0.00"
+                            class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">ข้อมูลดอกเบี้ย / ค่างวดต่อเดือน</label>
+                        <input type="text" id="debtNoteInput" placeholder="เช่น ดอกเบี้ย 6% ต่อปี หรือ 18,500 บ./เดือน"
+                            class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm">
+                    </div>
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeModal('debtModal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm">ยกเลิก</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-medium">บันทึกหนี้สิน</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 3: Add / Edit Annual Income (รายได้ต่อปี) -->
+    <div id="incomeModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-emerald-50/60">
+                <h3 id="incomeModalTitle" class="font-bold text-slate-800 text-lg">เพิ่มรายการรายได้ต่อปี</h3>
+                <button onclick="closeModal('incomeModal')" class="text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form id="incomeForm" onsubmit="saveIncome(event)" class="p-6 space-y-4">
+                <input type="hidden" id="editIncomeId">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">สมาชิก *</label>
+                        <select id="incomeMemberSelect" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">หมวดหมู่รายได้ *</label>
+                        <select id="incomeCategorySelect" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm"></select>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">รายละเอียดแหล่งที่มาของรายได้ *</label>
+                    <input type="text" id="incomeSourceInput" required placeholder="เช่น เงินเดือนประจำ + โบนัส, เงินปันผลหุ้น, ค่าเช่าคอนโด" 
+                        class="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">ยอดรายได้รวมต่อปี (บาท/ปี) *</label>
+                    <input type="number" id="incomeAnnualAmountInput" required step="any" min="0" placeholder="เช่น 1200000"
+                        class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeModal('incomeModal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm">ยกเลิก</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-medium">บันทึกรายได้</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 4: Add / Edit Actual Expense (ค่าใช้จ่ายจริง) -->
+    <div id="actualExpenseModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-lg w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-100">
+                <h3 id="actualExpModalTitle" class="font-bold text-slate-800 text-lg">เพิ่มรายการค่าใช้จ่ายจริง</h3>
+                <button onclick="closeModal('actualExpenseModal')" class="text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form id="actualExpForm" onsubmit="saveActualExpense(event)" class="p-6 space-y-4">
+                <input type="hidden" id="editActualExpId">
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">สมาชิก *</label>
+                        <select id="actualExpMemberSelect" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm"></select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">หมวดหมู่ค่าใช้จ่าย *</label>
+                        <select id="actualExpCategorySelect" required class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm"></select>
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">รายการค่าใช้จ่าย *</label>
+                    <input type="text" id="actualExpNameInput" required placeholder="เช่น ค่าใช้จ่ายส่วนตัวและบ้าน, ค่าเทอมปีปัจจุบัน, เบี้ยประกันรายปี" 
+                        class="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">ยอดค่าใช้จ่ายจริงต่อปี (บาท/ปี) *</label>
+                    <input type="number" id="actualExpAnnualInput" required step="any" min="0" placeholder="เช่น 360000"
+                        class="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm">
+                </div>
+                <div class="flex justify-end gap-2 pt-2">
+                    <button type="button" onclick="closeModal('actualExpenseModal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm">ยกเลิก</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-sm font-medium">บันทึกค่าใช้จ่าย</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 5: Family Ages Settings Modal (ตั้งค่าอายุสมาชิก) -->
+    <div id="ageModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-amber-50">
+                <div>
+                    <h3 class="font-bold text-slate-800 text-lg">ตั้งค่าอายุปัจจุบันของสมาชิก</h3>
+                    <p class="text-xs text-slate-500">ใช้คำนวณระยะเวลาประมาณการค่าใช้จ่าย (พ่อแม่ถึง 60 ปี / ลูกถึง 22 ปี)</p>
+                </div>
+                <button onclick="closeModal('ageModal')" class="text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+            <form onsubmit="saveMemberAges(event)" class="p-6 space-y-3" id="ageSettingsForm">
+                <!-- Inputs populated by JS -->
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 6: Universal Category Manager (เพิ่ม-ลดหมวดหมู่ได้ทั้ง 4 เสาหลัก) -->
+    <div id="categoryModal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-40 hidden flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl max-w-xl w-full shadow-2xl border border-slate-200 overflow-hidden">
+            <div class="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50">
+                <div>
+                    <h3 class="font-bold text-slate-800 text-lg">เพิ่ม-ลดหมวดหมู่ในระบบ</h3>
+                    <p class="text-xs text-slate-500">จัดการหมวดหมู่ย่อยสำหรับ สินทรัพย์, หนี้สิน, รายได้ และค่าใช้จ่ายจริง</p>
+                </div>
+                <button onclick="closeModal('categoryModal')" class="text-slate-400 hover:text-slate-600 p-1"><i class="fa-solid fa-xmark text-lg"></i></button>
+            </div>
+
+            <div class="p-6 space-y-4">
+                <!-- Domain Selector -->
+                <div class="grid grid-cols-4 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                    <button type="button" onclick="switchCatManagerDomain('assets')" id="catDom-assets" class="cat-dom-btn py-1.5 rounded-lg text-xs font-bold bg-white text-blue-600 shadow-sm">1. สินทรัพย์</button>
+                    <button type="button" onclick="switchCatManagerDomain('liabilities')" id="catDom-liabilities" class="cat-dom-btn py-1.5 rounded-lg text-xs font-medium text-slate-600">2. หนี้สิน</button>
+                    <button type="button" onclick="switchCatManagerDomain('income')" id="catDom-income" class="cat-dom-btn py-1.5 rounded-lg text-xs font-medium text-slate-600">3. รายได้</button>
+                    <button type="button" onclick="switchCatManagerDomain('expenses')" id="catDom-expenses" class="cat-dom-btn py-1.5 rounded-lg text-xs font-medium text-slate-600">4. ค่าใช้จ่าย</button>
+                </div>
+
+                <!-- Add Category Form -->
+                <form onsubmit="addCategoryItem(event)" class="bg-slate-50 p-3.5 rounded-xl border border-slate-200 flex flex-col sm:flex-row gap-2">
+                    <input type="text" id="newCategoryNameInput" required placeholder="ชื่อหมวดหมู่ใหม่..." 
+                        class="flex-1 bg-white border border-slate-300 rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    <select id="newAssetCalcTypeSelect" class="bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs">
+                        <option value="market">Unit × ราคาล่าสุด</option>
+                        <option value="fixed">กรอกยอดเงินตรง</option>
+                    </select>
+                    <button type="submit" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-4 py-2 rounded-xl shrink-0">
+                        <i class="fa-solid fa-plus mr-1"></i>เพิ่มหมวดหมู่
+                    </button>
+                </form>
+
+                <!-- Category List -->
+                <div id="categoryManagerList" class="max-h-60 overflow-y-auto divide-y divide-slate-100 border border-slate-200 rounded-xl"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- JavaScript Application Logic -->
+    <script>
+        // =========================================================================
+        // 1. FAMILY MEMBERS DATA (With Current Ages & Target Projection Ages)
+        // =========================================================================
+        let familyMembers = [
+            { id: 'ALL', name: 'ภาพรวมทั้งครอบครัว', role: 'ทั้งหมด 5 คน', group: 'all', age: null, targetAge: null, color: 'bg-slate-800', icon: 'fa-users' },
+            { id: 'sarayut', name: 'สรายุทธ', role: 'พ่อ', group: 'parent', age: 44, targetAge: 60, color: 'bg-blue-600', icon: 'fa-user-tie' },
+            { id: 'mallika', name: 'มัลลิกา', role: 'แม่', group: 'parent', age: 42, targetAge: 60, color: 'bg-rose-500', icon: 'fa-user' },
+            { id: 'pakin', name: 'ภาคิน', role: 'ลูกคนโต', group: 'child', age: 14, targetAge: 22, color: 'bg-emerald-600', icon: 'fa-user-graduate' },
+            { id: 'ponthon', name: 'ภณธร', role: 'ลูกคนรอง', group: 'child', age: 10, targetAge: 22, color: 'bg-amber-500', icon: 'fa-child-reaching' },
+            { id: 'lalisa', name: 'ลลิษา', role: 'ลูกคนสุดท้อง', group: 'child', age: 6, targetAge: 22, color: 'bg-purple-600', icon: 'fa-child-dress' }
+        ];
+
+        // =========================================================================
+        // 2. CATEGORIES ACROSS ALL 4 PILLARS (User can Add/Delete)
+        // =========================================================================
+        let assetCategories = [
+            { id: 'thai_stock', name: 'หุ้นไทย', type: 'market', defaultCurrency: 'THB', color: '#0284c7' },
+            { id: 'us_stock', name: 'หุ้นอเมริกา', type: 'market', defaultCurrency: 'USD', color: '#2563eb' },
+            { id: 'mutual_fund', name: 'กองทุนรวม', type: 'market', defaultCurrency: 'THB', color: '#0d9488' },
+            { id: 'rmf', name: 'RMF', type: 'market', defaultCurrency: 'THB', color: '#059669' },
+            { id: 'ssf', name: 'SSF', type: 'market', defaultCurrency: 'THB', color: '#10b981' },
+            { id: 'btc', name: 'BTC', type: 'market', defaultCurrency: 'USD', color: '#f59e0b' },
+            { id: 'other_crypto', name: 'คริปโตอื่นๆ', type: 'market', defaultCurrency: 'USD', color: '#ea580c' },
+            { id: 'health_ins', name: 'ประกันสุขภาพ', type: 'fixed', defaultCurrency: 'THB', color: '#e11d48' },
+            { id: 'annuity_ins', name: 'ประกันบำนาญ', type: 'fixed', defaultCurrency: 'THB', color: '#9333ea' },
+            { id: 'endowment_ins', name: 'ประกันสะสมทรัพย์', type: 'fixed', defaultCurrency: 'THB', color: '#7c3aed' },
+            { id: 'life_ins', name: 'ประกันชีวิต', type: 'fixed', defaultCurrency: 'THB', color: '#4f46e5' }
+        ];
+
+        let debtCategories = [
+            { id: 'policy_loan', name: 'หนี้สินกรมธรรม์', color: '#9333ea', icon: 'fa-file-shield' },
+            { id: 'credit_card', name: 'หนี้สินบัตรเครดิต', color: '#e11d48', icon: 'fa-credit-card' },
+            { id: 'auto_loan', name: 'หนี้สินเช่าซื้อรถยนต์', color: '#ea580c', icon: 'fa-car' }
+        ];
+
+        let incomeCategories = [
+            { id: 'salary_bonus', name: 'เงินเดือนและโบนัส' },
+            { id: 'business_freelance', name: 'รายได้ธุรกิจ / ค่าวิชาชีพ' },
+            { id: 'dividend_interest', name: 'เงินปันผล / ดอกเบี้ยรับ' },
+            { id: 'rental_other', name: 'ค่าเช่า / รายได้อื่นๆ' }
+        ];
+
+        let actualExpenseCategories = [
+            { id: 'living_family', name: 'ค่าครองชีพและค่าใช้จ่ายในบ้าน' },
+            { id: 'education_act', name: 'ค่าการศึกษาและกิจกรรมลูก' },
+            { id: 'insurance_prem', name: 'เบี้ยประกันภัยรวมรายปี' },
+            { id: 'debt_installment', name: 'ค่างวดผ่อนชำระและดอกเบี้ย' },
+            { id: 'travel_leisure', name: 'ท่องเที่ยวและไลฟ์สไตล์' }
+        ];
+
+        // =========================================================================
+        // 3. SAMPLE DATA FOR ALL 4 PILLARS
+        // =========================================================================
+        // 3.1 Assets
+        let assets = [
+            { id: 101, memberId: 'sarayut', categoryId: 'us_stock', symbol: 'MSTR (MicroStrategy)', units: 25, price: 380.00, currency: 'USD', fixedAmount: 0 },
+            { id: 102, memberId: 'sarayut', categoryId: 'us_stock', symbol: 'NVDA (NVIDIA)', units: 80, price: 142.50, currency: 'USD', fixedAmount: 0 },
+            { id: 103, memberId: 'sarayut', categoryId: 'btc', symbol: 'Bitcoin (BTC)', units: 0.45, price: 94500.00, currency: 'USD', fixedAmount: 0 },
+            { id: 104, memberId: 'sarayut', categoryId: 'thai_stock', symbol: 'PTT', units: 5000, price: 32.50, currency: 'THB', fixedAmount: 0 },
+            { id: 105, memberId: 'sarayut', categoryId: 'rmf', symbol: 'SCBRMNDQ (RMF)', units: 12500, price: 18.40, currency: 'THB', fixedAmount: 0 },
+            { id: 106, memberId: 'sarayut', categoryId: 'life_ins', symbol: 'ประกันชีวิตตลอดชีพ AIA #P101', units: 0, price: 0, currency: 'THB', fixedAmount: 450000 },
+            { id: 107, memberId: 'sarayut', categoryId: 'annuity_ins', symbol: 'ประกันบำนาญลดหย่อนภาษี #P102', units: 0, price: 0, currency: 'THB', fixedAmount: 300000 },
+
+            { id: 201, memberId: 'mallika', categoryId: 'thai_stock', symbol: 'BDMS', units: 8000, price: 27.75, currency: 'THB', fixedAmount: 0 },
+            { id: 202, memberId: 'mallika', categoryId: 'ssf', symbol: 'K-CHANGE-SSF', units: 14200, price: 14.80, currency: 'THB', fixedAmount: 0 },
+            { id: 203, memberId: 'mallika', categoryId: 'rmf', symbol: 'KFGBRANRMF', units: 15000, price: 12.60, currency: 'THB', fixedAmount: 0 },
+            { id: 204, memberId: 'mallika', categoryId: 'mutual_fund', symbol: 'SCBGD', units: 20000, price: 11.20, currency: 'THB', fixedAmount: 0 },
+            { id: 205, memberId: 'mallika', categoryId: 'health_ins', symbol: 'ประกันสุขภาพเหมาจ่าย #M201', units: 0, price: 0, currency: 'THB', fixedAmount: 180000 },
+            { id: 206, memberId: 'mallika', categoryId: 'endowment_ins', symbol: 'ประกันสะสมทรัพย์ 15/9 #M202', units: 0, price: 0, currency: 'THB', fixedAmount: 520000 },
+
+            { id: 301, memberId: 'pakin', categoryId: 'us_stock', symbol: 'VOO (S&P 500 ETF)', units: 12, price: 545.00, currency: 'USD', fixedAmount: 0 },
+            { id: 302, memberId: 'pakin', categoryId: 'other_crypto', symbol: 'Solana (SOL)', units: 15, price: 215.00, currency: 'USD', fixedAmount: 0 },
+            { id: 303, memberId: 'pakin', categoryId: 'health_ins', symbol: 'ประกันสุขภาพภาคิน #K301', units: 0, price: 0, currency: 'THB', fixedAmount: 85000 },
+            { id: 304, memberId: 'pakin', categoryId: 'endowment_ins', symbol: 'ทุนการศึกษาสะสมทรัพย์ #K302', units: 0, price: 0, currency: 'THB', fixedAmount: 240000 },
+
+            { id: 401, memberId: 'ponthon', categoryId: 'mutual_fund', symbol: 'K-US500X-A', units: 9500, price: 16.50, currency: 'THB', fixedAmount: 0 },
+            { id: 402, memberId: 'ponthon', categoryId: 'btc', symbol: 'Bitcoin ออมรายเดือน', units: 0.05, price: 94500.00, currency: 'USD', fixedAmount: 0 },
+            { id: 403, memberId: 'ponthon', categoryId: 'health_ins', symbol: 'ประกันสุขภาพภณธร #T401', units: 0, price: 0, currency: 'THB', fixedAmount: 75000 },
+
+            { id: 501, memberId: 'lalisa', categoryId: 'mutual_fund', symbol: 'SCBS&P500', units: 8200, price: 19.10, currency: 'THB', fixedAmount: 0 },
+            { id: 502, memberId: 'lalisa', categoryId: 'health_ins', symbol: 'ประกันสุขภาพลลิษา #L501', units: 0, price: 0, currency: 'THB', fixedAmount: 90000 },
+            { id: 503, memberId: 'lalisa', categoryId: 'life_ins', symbol: 'ประกันออมทรัพย์ลูกรัก #L502', units: 0, price: 0, currency: 'THB', fixedAmount: 180000 }
+        ];
+
+        // 3.2 Liabilities (แยกกรมธรรม์, บัตรเครดิต, เช่าซื้อรถยนต์)
+        let debts = [
+            { id: 1, memberId: 'sarayut', categoryId: 'policy_loan', name: 'กู้ตามกรมธรรม์ AIA #P101 (ตลอดชีพ)', balance: 120000, note: 'ดอกเบี้ย 6.0% ต่อปี' },
+            { id: 2, memberId: 'mallika', categoryId: 'policy_loan', name: 'กู้ตามกรมธรรม์สะสมทรัพย์ #M202', balance: 85000, note: 'ดอกเบี้ย 5.5% ต่อปี' },
+            { id: 3, memberId: 'sarayut', categoryId: 'auto_loan', name: 'สินเชื่อเช่าซื้อรถยนต์ครอบครัว (SUV)', balance: 680000, note: 'ผ่อน 18,900 บ./เดือน (เหลือ 36 งวด)' },
+            { id: 4, memberId: 'sarayut', categoryId: 'credit_card', name: 'บัตรเครดิต SCB First / KBank Wisdom', balance: 42000, note: 'ยอดรอบบิลปัจจุบัน' },
+            { id: 5, memberId: 'mallika', categoryId: 'credit_card', name: 'บัตรเครดิต Central The 1 / Citi', balance: 28500, note: 'ยอดใช้จ่ายในบ้านและผ่อน 0%' }
+        ];
+
+        // 3.3 Annual Income (รายได้ต่อปี แยกรายบุคคล)
+        let incomes = [
+            { id: 1, memberId: 'sarayut', categoryId: 'salary_bonus', source: 'เงินเดือนประจำและโบนัสประจำปี', annualAmount: 1850000 },
+            { id: 2, memberId: 'sarayut', categoryId: 'dividend_interest', source: 'เงินปันผลหุ้นไทย-อเมริกา', annualAmount: 120000 },
+            { id: 3, memberId: 'mallika', categoryId: 'salary_bonus', source: 'เงินเดือนประจำและค่าตำแหน่ง', annualAmount: 1150000 },
+            { id: 4, memberId: 'mallika', categoryId: 'rental_other', source: 'รายได้ค่าเช่าคอนโดมิเนียม', annualAmount: 180000 },
+            { id: 5, memberId: 'pakin', categoryId: 'dividend_interest', source: 'เงินปันผลพอร์ตออมหุ้น', annualAmount: 8500 }
+        ];
+
+        // 3.4 Actual Expenses (ค่าใช้จ่ายจริงที่เกิดขึ้นในปัจจุบัน ต่อปี)
+        let actualExpenses = [
+            { id: 1, memberId: 'sarayut', categoryId: 'living_family', name: 'ค่าใช้จ่ายส่วนกลางครอบครัวและสาธารณูปโภค', annualAmount: 480000 },
+            { id: 2, memberId: 'sarayut', categoryId: 'debt_installment', name: 'ค่างวดรถยนต์และดอกเบี้ยเงินกู้', annualAmount: 240000 },
+            { id: 3, memberId: 'mallika', categoryId: 'living_family', name: 'ค่าอาหาร ของใช้ในบ้าน และส่วนตัว', annualAmount: 360000 },
+            { id: 4, memberId: 'mallika', categoryId: 'insurance_prem', name: 'เบี้ยประกันสุขภาพและชีวิตทั้งครอบครัว', annualAmount: 220000 },
+            { id: 5, memberId: 'pakin', categoryId: 'education_act', name: 'ค่าเทอมและเรียนพิเศษ ภาคิน (ปีปัจจุบัน)', annualAmount: 165000 },
+            { id: 6, memberId: 'ponthon', categoryId: 'education_act', name: 'ค่าเทอมและกิจกรรม ภณธร (ปีปัจจุบัน)', annualAmount: 135000 },
+            { id: 7, memberId: 'lalisa', categoryId: 'education_act', name: 'ค่าเทอมอนุบาล/ประถม ลลิษา (ปีปัจจุบัน)', annualAmount: 120000 }
+        ];
+
+        // 3.5 Projected Expense Rates (ค่าใช้จ่ายประมาณการต่อปี)
+        // พ่อแม่: annualGeneral (จนถึงอายุ 60)
+        // ลูก: annualEducation, annualInsurance, annualGeneral (จนถึงอายุ 22)
+        let expenseProjections = {
+            sarayut: { annualGeneral: 420000 },
+            mallika: { annualGeneral: 360000 },
+            pakin: { annualEducation: 180000, annualInsurance: 35000, annualGeneral: 96000 },
+            ponthon: { annualEducation: 150000, annualInsurance: 32000, annualGeneral: 84000 },
+            lalisa: { annualEducation: 140000, annualInsurance: 30000, annualGeneral: 72000 }
+        };
+
+        // Global State
+        let activeMemberId = 'ALL';
+        let activeModuleTab = 'assets';
+        let activeCatManagerDomain = 'assets';
+        let usdToThbRate = 34.50;
+        let assetCategoryChartInstance = null;
+        let assetComparisonChartInstance = null;
+
+        // =========================================================================
+        // HELPER & CALCULATION FUNCTIONS
+        // =========================================================================
+        function formatTHB(amount) {
+            return '฿' + Number(amount || 0).toLocaleString('th-TH', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+
+        function formatCompactTHB(amount) {
+            return '฿' + Number(amount || 0).toLocaleString('th-TH', {
+                maximumFractionDigits: 0
+            });
+        }
+
+        function getAssetThbValue(asset) {
+            const cat = assetCategories.find(c => c.id === asset.categoryId);
+            if (!cat) return 0;
+            if (cat.type === 'market') {
+                const raw = (Number(asset.units) || 0) * (Number(asset.price) || 0);
+                return asset.currency === 'USD' ? raw * usdToThbRate : raw;
+            }
+            return Number(asset.fixedAmount) || 0;
+        }
+
+        // Calculate Projected Expense for a Single Member
+        function calculateMemberProjection(member) {
+            if (!member || member.id === 'ALL') return { yearsLeft: 0, eduTotal: 0, insTotal: 0, genTotal: 0, annualTotal: 0, grandTotal: 0 };
+            const yearsLeft = Math.max(0, member.targetAge - member.age);
+            const rates = expenseProjections[member.id] || {};
+
+            if (member.group === 'parent') {
+                const annualGen = Number(rates.annualGeneral) || 0;
+                const grandTotal = annualGen * yearsLeft;
+                return {
+                    yearsLeft,
+                    eduAnnual: 0, insAnnual: 0, genAnnual: annualGen,
+                    eduTotal: 0, insTotal: 0, genTotal: grandTotal,
+                    annualTotal: annualGen,
+                    grandTotal
+                };
+            } else {
+                const eduAnnual = Number(rates.annualEducation) || 0;
+                const insAnnual = Number(rates.annualInsurance) || 0;
+                const genAnnual = Number(rates.annualGeneral) || 0;
+                const annualTotal = eduAnnual + insAnnual + genAnnual;
+                return {
+                    yearsLeft,
+                    eduAnnual, insAnnual, genAnnual,
+                    eduTotal: eduAnnual * yearsLeft,
+                    insTotal: insAnnual * yearsLeft,
+                    genTotal: genAnnual * yearsLeft,
+                    annualTotal,
+                    grandTotal: annualTotal * yearsLeft
+                };
+            }
+        }
+
+        // =========================================================================
+        // INITIALIZATION & NAVIGATION
+        // =========================================================================
+        window.onload = function() {
+            renderMemberTabs();
+            populateAllDropdowns();
+            renderAll();
+            updateTimestamp();
+        };
+
+        function renderMemberTabs() {
+            const container = document.getElementById('memberTabsContainer');
+            container.innerHTML = familyMembers.map(m => {
+                const isActive = m.id === activeMemberId;
+                return `
+                    <button onclick="selectMember('${m.id}')"
+                        class="flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition-all ${
+                            isActive 
+                            ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-600/20' 
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                        }">
+                        <i class="fa-solid ${m.icon} text-xs"></i>
+                        <span>${m.name}</span>
+                        <span class="text-[11px] px-1.5 py-0.2 rounded-md ${isActive ? 'bg-blue-500 text-white' : 'bg-white text-slate-500'}">
+                            ${m.role}${m.age ? ` • ${m.age} ปี` : ''}
+                        </span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectMember(memberId) {
+            activeMemberId = memberId;
+            renderMemberTabs();
+            renderAll();
+        }
+
+        function switchModuleTab(tabName) {
+            activeModuleTab = tabName;
+            const modules = ['assets', 'liabilities', 'income', 'expenses'];
+            
+            modules.forEach(mod => {
+                const section = document.getElementById(`module-${mod}`);
+                const btn = document.getElementById(`tabBtn-${mod}`);
+                if (mod === tabName) {
+                    section.classList.remove('hidden');
+                    btn.className = 'module-tab-btn py-3.5 px-4 text-xs sm:text-sm font-bold flex items-center justify-center gap-2 border-b-2 border-blue-600 text-blue-600 bg-white transition';
+                } else {
+                    section.classList.add('hidden');
+                    btn.className = 'module-tab-btn py-3.5 px-4 text-xs sm:text-sm font-medium flex items-center justify-center gap-2 border-b-2 border-transparent text-slate-500 hover:text-slate-800 transition';
+                }
+            });
+
+            if (tabName === 'assets') {
+                renderAssetsModule();
+            }
+        }
+
+        function updateExchangeRate(val) {
+            const parsed = parseFloat(val);
+            if (!isNaN(parsed) && parsed > 0) {
+                usdToThbRate = parsed;
+                renderAll();
+                showToast(`อัปเดตเรต USD/THB เป็น ${usdToThbRate.toFixed(2)} บาท`);
+            }
+        }
+
+        function simulateLivePriceUpdate() {
+            const icon = document.getElementById('refreshIcon');
+            icon.classList.add('fa-spin');
+
+            setTimeout(() => {
+                assets = assets.map(a => {
+                    const cat = assetCategories.find(c => c.id === a.categoryId);
+                    if (cat && cat.type === 'market') {
+                        const factor = 1 + ((Math.random() * 0.04) - 0.018);
+                        return { ...a, price: Number((a.price * factor).toFixed(2)) };
+                    }
+                    return a;
+                });
+
+                usdToThbRate = Number((usdToThbRate + ((Math.random() * 0.14) - 0.07)).toFixed(2));
+                document.getElementById('usdRateInput').value = usdToThbRate.toFixed(2);
+
+                icon.classList.remove('fa-spin');
+                updateTimestamp();
+                renderAll(true);
+                showToast('อัปเดตราคาหุ้น กองทุน และคริปโตล่าสุดเรียบร้อยแล้ว');
+            }, 450);
+        }
+
+        function updateTimestamp() {
+            const now = new Date();
+            document.getElementById('lastUpdatedTimestamp').textContent = `วันนี้, ${now.toLocaleTimeString('th-TH')} น.`;
+        }
+
+        // =========================================================================
+        // MASTER RENDER FUNCTION (Updates Top KPIs + Active Module)
+        // =========================================================================
+        function renderAll(flashPrices = false) {
+            const memberObj = familyMembers.find(m => m.id === activeMemberId);
+
+            // 1. Update Context Banner
+            const avatarEl = document.getElementById('activeMemberAvatar');
+            avatarEl.className = `w-12 h-12 rounded-2xl flex items-center justify-center text-white text-xl font-bold shadow-sm shrink-0 ${memberObj.color}`;
+            avatarEl.innerHTML = `<i class="fa-solid ${memberObj.icon}"></i>`;
+
+            document.getElementById('activeMemberTitle').textContent = activeMemberId === 'ALL'
+                ? 'ภาพรวมการเงินทั้งครอบครัว'
+                : `ข้อมูลการเงินของ: ${memberObj.name}`;
+            document.getElementById('activeMemberBadge').textContent = memberObj.role;
+
+            const ageBadge = document.getElementById('activeMemberAgeBadge');
+            if (memberObj.age) {
+                ageBadge.classList.remove('hidden');
+                const yearsLeft = Math.max(0, memberObj.targetAge - memberObj.age);
+                ageBadge.textContent = `อายุ ${memberObj.age} ปี (ประมาณการถึง ${memberObj.targetAge} ปี • เหลือ ${yearsLeft} ปี)`;
+            } else {
+                ageBadge.classList.add('hidden');
+            }
+
+            document.getElementById('activeMemberSubtitle').textContent = activeMemberId === 'ALL'
+                ? 'สรุปฐานะทางการเงิน กระแสเงินสด และประมาณการค่าใช้จ่ายระยะยาวของ สรายุทธ, มัลลิกา, ภาคิน, ภณธร และ ลลิษา'
+                : `แสดงรายการสินทรัพย์ หนี้สิน รายได้ต่อปี ค่าใช้จ่ายจริง และประมาณการค่าใช้จ่ายในอนาคตของ${memberObj.name}`;
+
+            // 2. Calculate Filtered Totals across 4 Pillars
+            const mAssets = activeMemberId === 'ALL' ? assets : assets.filter(a => a.memberId === activeMemberId);
+            const mDebts = activeMemberId === 'ALL' ? debts : debts.filter(d => d.memberId === activeMemberId);
+            const mIncomes = activeMemberId === 'ALL' ? incomes : incomes.filter(i => i.memberId === activeMemberId);
+            const mActualExp = activeMemberId === 'ALL' ? actualExpenses : actualExpenses.filter(e => e.memberId === activeMemberId);
+
+            let totalAssets = 0, marketAssets = 0, insAssets = 0;
+            mAssets.forEach(a => {
+                const val = getAssetThbValue(a);
+                totalAssets += val;
+                const cat = assetCategories.find(c => c.id === a.categoryId);
+                if (cat?.type === 'market') marketAssets += val;
+                else insAssets += val;
+            });
+
+            const totalDebts = mDebts.reduce((s, d) => s + (Number(d.balance) || 0), 0);
+            const totalIncome = mIncomes.reduce((s, i) => s + (Number(i.annualAmount) || 0), 0);
+            const totalActualExp = mActualExp.reduce((s, e) => s + (Number(e.annualAmount) || 0), 0);
+
+            // Calculate Projected Expenses
+            let totalProjectedExp = 0;
+            if (activeMemberId === 'ALL') {
+                familyMembers.filter(m => m.id !== 'ALL').forEach(m => {
+                    totalProjectedExp += calculateMemberProjection(m).grandTotal;
+                });
+            } else {
+                totalProjectedExp = calculateMemberProjection(memberObj).grandTotal;
+            }
+
+            // Net Worth & Net Annual Cashflow
+            const netWorth = totalAssets - totalDebts;
+            const netCashflow = totalIncome - totalActualExp;
+            const savingsRate = totalIncome > 0 ? ((netCashflow / totalIncome) * 100).toFixed(1) : 0;
+
+            document.getElementById('summaryNetWorth').textContent = formatTHB(netWorth);
+            document.getElementById('summaryNetWorthSub').textContent = `อัตราส่วนหนี้สินต่อสินทรัพย์ (D/A): ${totalAssets > 0 ? ((totalDebts / totalAssets) * 100).toFixed(1) : 0}%`;
+
+            const cfEl = document.getElementById('summaryNetCashflow');
+            cfEl.textContent = formatTHB(netCashflow);
+            cfEl.className = `text-2xl font-bold ${netCashflow >= 0 ? 'text-emerald-700' : 'text-rose-600'}`;
+            
+            const srEl = document.getElementById('summarySavingsRate');
+            srEl.textContent = netCashflow >= 0 ? `คงเหลือ ${savingsRate}% ของรายได้` : 'รายจ่ายสูงกว่ารายได้';
+            srEl.className = `text-xs font-semibold px-2 py-0.5 rounded-md ${netCashflow >= 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`;
+
+            // Update 4 Pillars Summary Cards
+            document.getElementById('pillarAssetsTotal').textContent = formatTHB(totalAssets);
+            const mPct = totalAssets > 0 ? ((marketAssets / totalAssets) * 100).toFixed(0) : 0;
+            const iPct = totalAssets > 0 ? ((insAssets / totalAssets) * 100).toFixed(0) : 0;
+            document.getElementById('pillarAssetsSub').textContent = `ลงทุน ${mPct}% • ประกันภัย ${iPct}% (${mAssets.length} รายการ)`;
+
+            document.getElementById('pillarLiabilitiesTotal').textContent = formatTHB(totalDebts);
+            document.getElementById('pillarLiabilitiesSub').textContent = `จำนวน ${mDebts.length} รายการภาระหนี้`;
+
+            document.getElementById('pillarIncomeTotal').textContent = formatTHB(totalIncome);
+            document.getElementById('pillarIncomeSub').textContent = `เฉลี่ยเดือนละ ${formatTHB(totalIncome / 12)}`;
+
+            document.getElementById('pillarActualExpTotal').textContent = formatTHB(totalActualExp);
+            document.getElementById('pillarProjectedExpTotal').textContent = formatTHB(totalProjectedExp);
+
+            // 3. Render Sub-Modules
+            renderAssetsModule(flashPrices);
+            renderLiabilitiesModule();
+            renderIncomeModule();
+            renderExpensesModule();
+        }
+
+        // =========================================================================
+        // RENDER MODULE 1: ASSETS
+        // =========================================================================
+        function renderAssetsModule(flashPrices = false) {
+            const mAssets = activeMemberId === 'ALL' ? assets : assets.filter(a => a.memberId === activeMemberId);
+            const filterCat = document.getElementById('filterAssetCatSelect').value;
+
+            // Category Quick Grid
+            const grid = document.getElementById('assetCategoryGrid');
+            grid.innerHTML = assetCategories.map(cat => {
+                const sum = mAssets.filter(a => a.categoryId === cat.id).reduce((acc, a) => acc + getAssetThbValue(a), 0);
+                const isSel = filterCat === cat.id;
+                return `
+                    <div onclick="toggleAssetCatFilter('${cat.id}')" 
+                        class="cursor-pointer p-3 rounded-xl border transition-all ${isSel ? 'bg-blue-50 border-blue-500 ring-1 ring-blue-500' : 'bg-slate-50/70 border-slate-200 hover:bg-white'}">
+                        <div class="flex items-center justify-between gap-1">
+                            <span class="text-xs font-semibold text-slate-700 truncate">${cat.name}</span>
+                            <span class="w-2 h-2 rounded-full shrink-0" style="background-color: ${cat.color}"></span>
+                        </div>
+                        <p class="text-sm font-bold text-slate-900 mt-1 truncate">${formatTHB(sum)}</p>
+                        <span class="text-[10px] text-slate-400 block">${cat.type === 'market' ? 'Unit × Price' : 'ยอดเงินประกัน'}</span>
+                    </div>
+                `;
+            }).join('');
+
+            // Table
+            const filtered = filterCat === 'ALL' ? mAssets : mAssets.filter(a => a.categoryId === filterCat);
+            const tbody = document.getElementById('assetsTableBody');
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-400">ไม่พบรายการสินทรัพย์ในหมวดหมู่นี้</td></tr>`;
+            } else {
+                tbody.innerHTML = filtered.map(a => {
+                    const member = familyMembers.find(m => m.id === a.memberId) || { name: '-', role: '', color: 'bg-slate-500' };
+                    const cat = assetCategories.find(c => c.id === a.categoryId) || { name: '-', type: 'fixed', color: '#64748b' };
+                    const val = getAssetThbValue(a);
+                    const isMarket = cat.type === 'market';
+
+                    return `
+                        <tr class="hover:bg-slate-50/80 transition">
+                            <td class="py-3 px-4 whitespace-nowrap">
+                                <div class="flex items-center gap-2">
+                                    <span class="w-6 h-6 rounded-full ${member.color} text-white text-[10px] flex items-center justify-center font-bold">${member.name.charAt(0)}</span>
+                                    <div>
+                                        <span class="font-medium text-slate-800 text-xs sm:text-sm">${member.name}</span>
+                                        <span class="text-[11px] text-slate-400 block">${member.role}</span>
+                                    </div>
+                                </div>
+                            </td>
+                            <td class="py-3 px-4 whitespace-nowrap">
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700">
+                                    <span class="w-2 h-2 rounded-full" style="background-color: ${cat.color}"></span>${cat.name}
+                                </span>
+                            </td>
+                            <td class="py-3 px-4 font-medium text-slate-900">${a.symbol}</td>
+                            <td class="py-3 px-4 text-right whitespace-nowrap">${isMarket ? Number(a.units).toLocaleString('en-US', { maximumFractionDigits: 6 }) : '<span class="text-xs text-slate-400">-</span>'}</td>
+                            <td class="py-3 px-4 text-right whitespace-nowrap ${flashPrices && isMarket ? 'price-flash' : ''}">
+                                ${isMarket ? `${Number(a.price).toLocaleString('en-US', { minimumFractionDigits: 2 })} ${a.currency}` : '<span class="text-xs text-slate-400">ยอดเงินตรง</span>'}
+                            </td>
+                            <td class="py-3 px-4 text-right whitespace-nowrap font-bold text-slate-900 ${flashPrices && isMarket ? 'price-flash' : ''}">${formatTHB(val)}</td>
+                            <td class="py-3 px-4 text-center whitespace-nowrap">
+                                <button onclick="openAssetModal(${a.id})" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg"><i class="fa-solid fa-pen-to-square"></i></button>
+                                <button onclick="deleteItem('assets', ${a.id})" class="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"><i class="fa-solid fa-trash-can"></i></button>
+                            </td>
+                        </tr>
+                    `;
+                }).join('');
+            }
+
+            // Charts
+            renderAssetCharts(mAssets);
+        }
+
+        function toggleAssetCatFilter(catId) {
+            const sel = document.getElementById('filterAssetCatSelect');
+            sel.value = sel.value === catId ? 'ALL' : catId;
+            renderAssetsModule();
+        }
+
+        function renderAssetCharts(mAssets) {
+            const catLabels = [], catValues = [], catColors = [];
+            assetCategories.forEach(c => {
+                const sum = mAssets.filter(a => a.categoryId === c.id).reduce((s, a) => s + getAssetThbValue(a), 0);
+                if (sum > 0) {
+                    catLabels.push(c.name);
+                    catValues.push(sum);
+                    catColors.push(c.color);
+                }
+            });
+
+            const ctxDonut = document.getElementById('assetCategoryChart').getContext('2d');
+            if (assetCategoryChartInstance) assetCategoryChartInstance.destroy();
+            assetCategoryChartInstance = new Chart(ctxDonut, {
+                type: 'doughnut',
+                data: { labels: catLabels, datasets: [{ data: catValues, backgroundColor: catColors, borderWidth: 2, borderColor: '#fff' }] },
+                options: {
+                    responsive: true, maintainAspectRatio: false, cutout: '60%',
+                    plugins: {
+                        legend: { position: 'right', labels: { font: { family: 'Prompt', size: 11 }, boxWidth: 10 } },
+                        tooltip: { callbacks: { label: ctx => ` ${ctx.label}: ${formatTHB(ctx.raw)}` } }
+                    }
+                }
+            });
+
+            const ctxBar = document.getElementById('assetComparisonChart').getContext('2d');
+            if (assetComparisonChartInstance) assetComparisonChartInstance.destroy();
+
+            if (activeMemberId === 'ALL') {
+                document.getElementById('assetBarTitle').textContent = 'เปรียบเทียบสินทรัพย์รายบุคคล (ลงทุน vs ประกันภัย)';
+                const members = familyMembers.filter(m => m.id !== 'ALL');
+                assetComparisonChartInstance = new Chart(ctxBar, {
+                    type: 'bar',
+                    data: {
+                        labels: members.map(m => m.name),
+                        datasets: [
+                            {
+                                label: 'สินทรัพย์ลงทุน (Unit)',
+                                data: members.map(m => assets.filter(a => a.memberId === m.id && assetCategories.find(c => c.id === a.categoryId)?.type === 'market').reduce((s, a) => s + getAssetThbValue(a), 0)),
+                                backgroundColor: '#2563eb', borderRadius: 5
+                            },
+                            {
+                                label: 'ประกันภัย',
+                                data: members.map(m => assets.filter(a => a.memberId === m.id && assetCategories.find(c => c.id === a.categoryId)?.type === 'fixed').reduce((s, a) => s + getAssetThbValue(a), 0)),
+                                backgroundColor: '#9333ea', borderRadius: 5
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, ticks: { callback: v => '฿' + (v / 1000000).toFixed(1) + 'M' } } },
+                        plugins: { legend: { labels: { font: { family: 'Prompt', size: 11 } } } }
+                    }
+                });
+            } else {
+                document.getElementById('assetBarTitle').textContent = 'มูลค่าสินทรัพย์แยกตามหมวดหมู่';
+                assetComparisonChartInstance = new Chart(ctxBar, {
+                    type: 'bar',
+                    data: { labels: catLabels, datasets: [{ label: 'มูลค่า (THB)', data: catValues, backgroundColor: catColors, borderRadius: 5 }] },
+                    options: {
+                        responsive: true, maintainAspectRatio: false,
+                        scales: { x: { grid: { display: false } }, y: { ticks: { callback: v => '฿' + Number(v).toLocaleString() } } },
+                        plugins: { legend: { display: false } }
+                    }
+                });
+            }
+        }
+
+        // =========================================================================
+        // RENDER MODULE 2: LIABILITIES (หนี้สิน)
+        // =========================================================================
+        function renderLiabilitiesModule() {
+            const mDebts = activeMemberId === 'ALL' ? debts : debts.filter(d => d.memberId === activeMemberId);
+            const filterCat = document.getElementById('filterDebtCatSelect').value;
+
+            // Summary Cards per Debt Category
+            const grid = document.getElementById('debtCategoryGrid');
+            grid.innerHTML = debtCategories.map(cat => {
+                const items = mDebts.filter(d => d.categoryId === cat.id);
+                const sum = items.reduce((s, d) => s + (Number(d.balance) || 0), 0);
+                return `
+                    <div class="bg-rose-50/40 border border-rose-200/70 p-4 rounded-xl">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-700">${cat.name}</span>
+                            <i class="fa-solid ${cat.icon || 'fa-file-invoice-dollar'} text-rose-500"></i>
+                        </div>
+                        <p class="text-lg font-bold text-rose-600 mt-1.5">${formatTHB(sum)}</p>
+                        <span class="text-[11px] text-slate-500">จำนวน ${items.length} รายการ</span>
+                    </div>
+                `;
+            }).join('');
+
+            // Debts Table
+            const filtered = filterCat === 'ALL' ? mDebts : mDebts.filter(d => d.categoryId === filterCat);
+            const tbody = document.getElementById('debtsTableBody');
+
+            if (filtered.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-400">ไม่มีรายการหนี้สินในหมวดหมู่นี้</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = filtered.map(d => {
+                const member = familyMembers.find(m => m.id === d.memberId) || { name: '-', role: '', color: 'bg-slate-500' };
+                const cat = debtCategories.find(c => c.id === d.categoryId) || { name: 'หนี้สินอื่นๆ' };
+                return `
+                    <tr class="hover:bg-slate-50/80 transition">
+                        <td class="py-3 px-4 whitespace-nowrap">
+                            <div class="flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-full ${member.color} text-white text-[10px] flex items-center justify-center font-bold">${member.name.charAt(0)}</span>
+                                <span class="font-medium text-slate-800">${member.name}</span>
+                            </div>
+                        </td>
+                        <td class="py-3 px-4 whitespace-nowrap">
+                            <span class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-50 text-rose-700">${cat.name}</span>
+                        </td>
+                        <td class="py-3 px-4 font-medium text-slate-900">${d.name}</td>
+                        <td class="py-3 px-4 text-right text-xs text-slate-500">${d.note || '-'}</td>
+                        <td class="py-3 px-4 text-right font-bold text-rose-600 whitespace-nowrap">${formatTHB(d.balance)}</td>
+                        <td class="py-3 px-4 text-center whitespace-nowrap">
+                            <button onclick="openDebtModal(${d.id})" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg"><i class="fa-solid fa-pen-to-square"></i></button>
+                            <button onclick="deleteItem('debts', ${d.id})" class="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"><i class="fa-solid fa-trash-can"></i></button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // =========================================================================
+        // RENDER MODULE 3: ANNUAL INCOME (รายได้ต่อปี)
+        // =========================================================================
+        function renderIncomeModule() {
+            const members = familyMembers.filter(m => m.id !== 'ALL');
+            const familyTotalIncome = incomes.reduce((s, i) => s + (Number(i.annualAmount) || 0), 0);
+
+            // Top Member Cards
+            const grid = document.getElementById('memberIncomeSummaryGrid');
+            grid.innerHTML = members.map(m => {
+                const mSum = incomes.filter(i => i.memberId === m.id).reduce((s, i) => s + (Number(i.annualAmount) || 0), 0);
+                const pct = familyTotalIncome > 0 ? ((mSum / familyTotalIncome) * 100).toFixed(1) : 0;
+                return `
+                    <div class="bg-emerald-50/40 border border-emerald-200/80 p-3.5 rounded-xl">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold text-slate-800">${m.name} (${m.role})</span>
+                            <span class="text-[11px] font-semibold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">${pct}%</span>
+                        </div>
+                        <p class="text-base font-bold text-emerald-700 mt-1.5">${formatTHB(mSum)}</p>
+                        <span class="text-[11px] text-slate-500">เฉลี่ย ${formatCompactTHB(mSum / 12)} / เดือน</span>
+                    </div>
+                `;
+            }).join('');
+
+            // Income Table
+            const mIncomes = activeMemberId === 'ALL' ? incomes : incomes.filter(i => i.memberId === activeMemberId);
+            const tbody = document.getElementById('incomesTableBody');
+
+            if (mIncomes.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-400">ยังไม่มีรายการรายได้ของสมาชิกท่านนี้</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = mIncomes.map(inc => {
+                const member = familyMembers.find(m => m.id === inc.memberId) || { name: '-', color: 'bg-slate-500' };
+                const cat = incomeCategories.find(c => c.id === inc.categoryId) || { name: 'รายได้อื่นๆ' };
+                return `
+                    <tr class="hover:bg-slate-50/80 transition">
+                        <td class="py-3 px-4 whitespace-nowrap">
+                            <div class="flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-full ${member.color} text-white text-[10px] flex items-center justify-center font-bold">${member.name.charAt(0)}</span>
+                                <span class="font-medium text-slate-800">${member.name}</span>
+                            </div>
+                        </td>
+                        <td class="py-3 px-4 whitespace-nowrap">
+                            <span class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-50 text-emerald-700">${cat.name}</span>
+                        </td>
+                        <td class="py-3 px-4 font-medium text-slate-900">${inc.source}</td>
+                        <td class="py-3 px-4 text-right text-slate-500 whitespace-nowrap">${formatTHB(inc.annualAmount / 12)}</td>
+                        <td class="py-3 px-4 text-right font-bold text-emerald-700 whitespace-nowrap">${formatTHB(inc.annualAmount)}</td>
+                        <td class="py-3 px-4 text-center whitespace-nowrap">
+                            <button onclick="openIncomeModal(${inc.id})" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg"><i class="fa-solid fa-pen-to-square"></i></button>
+                            <button onclick="deleteItem('incomes', ${inc.id})" class="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"><i class="fa-solid fa-trash-can"></i></button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        // =========================================================================
+        // RENDER MODULE 4: ACTUAL & PROJECTED EXPENSES
+        // =========================================================================
+        function renderExpensesModule() {
+            const parents = familyMembers.filter(m => m.group === 'parent');
+            const children = familyMembers.filter(m => m.group === 'child');
+
+            // Show/hide sections based on selected member filter
+            const parentsSection = document.getElementById('parentsProjectionSection');
+            const childrenSection = document.getElementById('childrenProjectionSection');
+
+            const visibleParents = activeMemberId === 'ALL' ? parents : parents.filter(p => p.id === activeMemberId);
+            const visibleChildren = activeMemberId === 'ALL' ? children : children.filter(c => c.id === activeMemberId);
+
+            parentsSection.classList.toggle('hidden', visibleParents.length === 0);
+            childrenSection.classList.toggle('hidden', visibleChildren.length === 0);
+
+            // 1. Render Parent Projection Cards (Until Age 60)
+            document.getElementById('parentsProjectionGrid').innerHTML = visibleParents.map(p => {
+                const proj = calculateMemberProjection(p);
+                return `
+                    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                        <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                            <div class="flex items-center gap-2.5">
+                                <span class="w-8 h-8 rounded-xl ${p.color} text-white flex items-center justify-center font-bold"><i class="fa-solid ${p.icon}"></i></span>
+                                <div>
+                                    <h5 class="font-bold text-slate-900 text-sm">${p.name} (${p.role})</h5>
+                                    <span class="text-xs text-slate-500">อายุปัจจุบัน <b>${p.age} ปี</b> → เป้าหมาย <b>60 ปี</b></span>
+                                </div>
+                            </div>
+                            <span class="bg-blue-50 text-blue-700 text-xs font-bold px-2.5 py-1 rounded-lg">เหลือ ${proj.yearsLeft} ปี</span>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 mb-1">ประมาณการค่าใช้จ่ายต่อปี (บาท/ปี)</label>
+                            <input type="number" step="1000" min="0" value="${proj.genAnnual}"
+                                onchange="updateProjectionRate('${p.id}', 'annualGeneral', this.value)"
+                                class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-sm font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500">
+                        </div>
+                        <div class="bg-slate-900 text-white p-3 rounded-xl flex items-center justify-between">
+                            <span class="text-xs text-slate-300">ยอดสะสมถึงอายุ 60 ปี (${proj.yearsLeft} ปี):</span>
+                            <span class="text-base font-bold text-amber-400">${formatTHB(proj.grandTotal)}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // 2. Render Children Projection Cards (Until Age 22, 3 Sub-Categories)
+            document.getElementById('childrenProjectionGrid').innerHTML = visibleChildren.map(c => {
+                const proj = calculateMemberProjection(c);
+                return `
+                    <div class="bg-white p-4 rounded-xl border border-slate-200 shadow-sm space-y-3">
+                        <div class="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                            <div class="flex items-center gap-2">
+                                <span class="w-8 h-8 rounded-xl ${c.color} text-white flex items-center justify-center font-bold"><i class="fa-solid ${c.icon}"></i></span>
+                                <div>
+                                    <h5 class="font-bold text-slate-900 text-sm">${c.name} (${c.role})</h5>
+                                    <span class="text-xs text-slate-500">อายุ <b>${c.age} ปี</b> → ถึง <b>22 ปี</b></span>
+                                </div>
+                            </div>
+                            <span class="bg-emerald-50 text-emerald-700 text-xs font-bold px-2 py-1 rounded-lg">เหลือ ${proj.yearsLeft} ปี</span>
+                        </div>
+
+                        <div class="space-y-2.5">
+                            <div>
+                                <div class="flex justify-between text-xs mb-0.5">
+                                    <span class="font-semibold text-slate-600">1. ค่าการศึกษา / ปี</span>
+                                    <span class="text-slate-400">รวม ${proj.yearsLeft} ปี: ${formatCompactTHB(proj.eduTotal)}</span>
+                                </div>
+                                <input type="number" step="1000" min="0" value="${proj.eduAnnual}"
+                                    onchange="updateProjectionRate('${c.id}', 'annualEducation', this.value)"
+                                    class="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-900">
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-xs mb-0.5">
+                                    <span class="font-semibold text-slate-600">2. ค่าประกัน / ปี</span>
+                                    <span class="text-slate-400">รวม ${proj.yearsLeft} ปี: ${formatCompactTHB(proj.insTotal)}</span>
+                                </div>
+                                <input type="number" step="1000" min="0" value="${proj.insAnnual}"
+                                    onchange="updateProjectionRate('${c.id}', 'annualInsurance', this.value)"
+                                    class="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-900">
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-xs mb-0.5">
+                                    <span class="font-semibold text-slate-600">3. ค่าใช้จ่ายทั่วไป / ปี</span>
+                                    <span class="text-slate-400">รวม ${proj.yearsLeft} ปี: ${formatCompactTHB(proj.genTotal)}</span>
+                                </div>
+                                <input type="number" step="1000" min="0" value="${proj.genAnnual}"
+                                    onchange="updateProjectionRate('${c.id}', 'annualGeneral', this.value)"
+                                    class="w-full bg-slate-50 border border-slate-300 rounded-lg px-2.5 py-1.5 text-sm font-semibold text-slate-900">
+                            </div>
+                        </div>
+
+                        <div class="bg-slate-900 text-white p-3 rounded-xl space-y-1">
+                            <div class="flex justify-between text-xs text-slate-300">
+                                <span>รวมค่าใช้จ่ายต่อปี:</span>
+                                <span class="font-semibold text-white">${formatTHB(proj.annualTotal)} / ปี</span>
+                            </div>
+                            <div class="flex justify-between items-center pt-1 border-t border-slate-700">
+                                <span class="text-xs text-slate-300">สะสมถึงอายุ 22 ปี:</span>
+                                <span class="text-base font-bold text-amber-400">${formatTHB(proj.grandTotal)}</span>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // 3. Render Summary Projection Table
+            const allTargets = activeMemberId === 'ALL' 
+                ? familyMembers.filter(m => m.id !== 'ALL') 
+                : familyMembers.filter(m => m.id === activeMemberId);
+
+            let grandProjectedSum = 0;
+            const projTbody = document.getElementById('projectionSummaryTableBody');
+            projTbody.innerHTML = allTargets.map(m => {
+                const p = calculateMemberProjection(m);
+                grandProjectedSum += p.grandTotal;
+                return `
+                    <tr class="hover:bg-amber-50/30">
+                        <td class="py-2.5 px-4 font-semibold text-slate-800">${m.name} <span class="text-xs font-normal text-slate-400">(${m.role})</span></td>
+                        <td class="py-2.5 px-4 text-center text-slate-600">${m.age} → ${m.targetAge} ปี</td>
+                        <td class="py-2.5 px-4 text-center font-medium text-blue-600">${p.yearsLeft} ปี</td>
+                        <td class="py-2.5 px-4 text-right text-slate-600">${m.group === 'child' ? formatCompactTHB(p.eduAnnual) : '-'}</td>
+                        <td class="py-2.5 px-4 text-right text-slate-600">${m.group === 'child' ? formatCompactTHB(p.insAnnual) : '-'}</td>
+                        <td class="py-2.5 px-4 text-right text-slate-600">${formatCompactTHB(p.genAnnual)}</td>
+                        <td class="py-2.5 px-4 text-right font-semibold text-slate-800">${formatCompactTHB(p.annualTotal)}</td>
+                        <td class="py-2.5 px-4 text-right font-bold text-amber-700">${formatTHB(p.grandTotal)}</td>
+                    </tr>
+                `;
+            }).join('');
+
+            document.getElementById('totalProjectedGrandBanner').textContent = formatTHB(grandProjectedSum);
+
+            // 4. Render Actual Expenses Table
+            const mActual = activeMemberId === 'ALL' ? actualExpenses : actualExpenses.filter(e => e.memberId === activeMemberId);
+            const actTbody = document.getElementById('actualExpensesTableBody');
+
+            if (mActual.length === 0) {
+                actTbody.innerHTML = `<tr><td colspan="6" class="py-8 text-center text-slate-400">ยังไม่มีรายการค่าใช้จ่ายจริงของสมาชิกท่านนี้</td></tr>`;
+                return;
+            }
+
+            actTbody.innerHTML = mActual.map(exp => {
+                const member = familyMembers.find(m => m.id === exp.memberId) || { name: '-', color: 'bg-slate-500' };
+                const cat = actualExpenseCategories.find(c => c.id === exp.categoryId) || { name: 'ค่าใช้จ่ายทั่วไป' };
+                return `
+                    <tr class="hover:bg-slate-50/80 transition">
+                        <td class="py-3 px-4 whitespace-nowrap">
+                            <div class="flex items-center gap-2">
+                                <span class="w-6 h-6 rounded-full ${member.color} text-white text-[10px] flex items-center justify-center font-bold">${member.name.charAt(0)}</span>
+                                <span class="font-medium text-slate-800">${member.name}</span>
+                            </div>
+                        </td>
+                        <td class="py-3 px-4 whitespace-nowrap">
+                            <span class="px-2.5 py-1 rounded-lg text-xs font-medium bg-slate-100 text-slate-700">${cat.name}</span>
+                        </td>
+                        <td class="py-3 px-4 font-medium text-slate-900">${exp.name}</td>
+                        <td class="py-3 px-4 text-right text-slate-500 whitespace-nowrap">${formatTHB(exp.annualAmount / 12)}</td>
+                        <td class="py-3 px-4 text-right font-bold text-slate-900 whitespace-nowrap">${formatTHB(exp.annualAmount)}</td>
+                        <td class="py-3 px-4 text-center whitespace-nowrap">
+                            <button onclick="openActualExpenseModal(${exp.id})" class="p-1.5 text-blue-600 hover:bg-blue-50 rounded-lg"><i class="fa-solid fa-pen-to-square"></i></button>
+                            <button onclick="deleteItem('actualExpenses', ${exp.id})" class="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"><i class="fa-solid fa-trash-can"></i></button>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function updateProjectionRate(memberId, field, value) {
+            const num = Math.max(0, parseFloat(value) || 0);
+            if (!expenseProjections[memberId]) expenseProjections[memberId] = {};
+            expenseProjections[memberId][field] = num;
+            renderAll();
+            showToast('อัปเดตตัวเลขประมาณการค่าใช้จ่ายเรียบร้อยแล้ว');
+        }
+
+        // =========================================================================
+        // DROPDOWNS & MODALS CRUD LOGIC
+        // =========================================================================
+        function populateAllDropdowns() {
+            const membersOnly = familyMembers.filter(m => m.id !== 'ALL');
+            const memberOptions = membersOnly.map(m => `<option value="${m.id}">${m.name} (${m.role})</option>`).join('');
+
+            ['assetMemberSelect', 'debtMemberSelect', 'incomeMemberSelect', 'actualExpMemberSelect'].forEach(id => {
+                document.getElementById(id).innerHTML = memberOptions;
+            });
+
+            // Asset Categories
+            document.getElementById('filterAssetCatSelect').innerHTML = `<option value="ALL">ทุกหมวดหมู่สินทรัพย์ (${assetCategories.length})</option>` +
+                assetCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+            document.getElementById('assetCategorySelect').innerHTML = assetCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+
+            // Debt Categories
+            document.getElementById('filterDebtCatSelect').innerHTML = `<option value="ALL">ทุกหมวดหมู่หนี้สิน (${debtCategories.length})</option>` +
+                debtCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+            document.getElementById('debtCategorySelect').innerHTML = debtCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+
+            // Income Categories
+            document.getElementById('incomeCategorySelect').innerHTML = incomeCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+
+            // Actual Expense Categories
+            document.getElementById('actualExpCategorySelect').innerHTML = actualExpenseCategories.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        // --- Asset Modal ---
+        function openAssetModal(id = null) {
+            document.getElementById('assetForm').reset();
+            if (id) {
+                const a = assets.find(x => x.id === id);
+                document.getElementById('assetModalTitle').textContent = 'แก้ไขรายการสินทรัพย์';
+                document.getElementById('editAssetId').value = a.id;
+                document.getElementById('assetMemberSelect').value = a.memberId;
+                document.getElementById('assetCategorySelect').value = a.categoryId;
+                document.getElementById('assetSymbolInput').value = a.symbol;
+                document.getElementById('assetUnitsInput').value = a.units;
+                document.getElementById('assetPriceInput').value = a.price;
+                document.getElementById('assetCurrencySelect').value = a.currency;
+                document.getElementById('assetFixedAmountInput').value = a.fixedAmount;
+            } else {
+                document.getElementById('assetModalTitle').textContent = 'เพิ่มรายการสินทรัพย์';
+                document.getElementById('editAssetId').value = '';
+                if (activeMemberId !== 'ALL') document.getElementById('assetMemberSelect').value = activeMemberId;
+            }
+            onAssetCategoryChange();
+            document.getElementById('assetModal').classList.remove('hidden');
+        }
+
+        function onAssetCategoryChange() {
+            const cat = assetCategories.find(c => c.id === document.getElementById('assetCategorySelect').value);
+            const isMarket = cat?.type === 'market';
+            document.getElementById('marketFieldsContainer').classList.toggle('hidden', !isMarket);
+            document.getElementById('fixedFieldsContainer').classList.toggle('hidden', isMarket);
+            document.getElementById('assetUnitsInput').required = isMarket;
+            document.getElementById('assetPriceInput').required = isMarket;
+            document.getElementById('assetFixedAmountInput').required = !isMarket;
+            if (isMarket && !document.getElementById('editAssetId').value) {
+                document.getElementById('assetCurrencySelect').value = cat.defaultCurrency || 'THB';
+            }
+            calculateAssetModalPreview();
+        }
+
+        function mockFetchSinglePrice() {
+            const sym = document.getElementById('assetSymbolInput').value.toUpperCase();
+            const cur = document.getElementById('assetCurrencySelect').value;
+            let p = cur === 'USD' ? 125.50 : 24.80;
+            if (sym.includes('BTC')) p = 94800;
+            else if (sym.includes('NVDA')) p = 143.20;
+            else if (sym.includes('MSTR')) p = 382.00;
+            else if (sym.includes('PTT')) p = 32.50;
+            document.getElementById('assetPriceInput').value = p;
+            calculateAssetModalPreview();
+            showToast(`ดึงราคาล่าสุดสำเร็จ (${p} ${cur})`);
+        }
+
+        function calculateAssetModalPreview() {
+            const cat = assetCategories.find(c => c.id === document.getElementById('assetCategorySelect').value);
+            let total = 0;
+            if (cat?.type === 'market') {
+                const u = parseFloat(document.getElementById('assetUnitsInput').value) || 0;
+                const p = parseFloat(document.getElementById('assetPriceInput').value) || 0;
+                const c = document.getElementById('assetCurrencySelect').value;
+                total = u * p * (c === 'USD' ? usdToThbRate : 1);
+            } else {
+                total = parseFloat(document.getElementById('assetFixedAmountInput').value) || 0;
+            }
+            document.getElementById('modalCalculatedThb').textContent = formatTHB(total);
+        }
+
+        function saveAsset(e) {
+            e.preventDefault();
+            const editId = document.getElementById('editAssetId').value;
+            const payload = {
+                id: editId ? Number(editId) : Date.now(),
+                memberId: document.getElementById('assetMemberSelect').value,
+                categoryId: document.getElementById('assetCategorySelect').value,
+                symbol: document.getElementById('assetSymbolInput').value.trim(),
+                units: parseFloat(document.getElementById('assetUnitsInput').value) || 0,
+                price: parseFloat(document.getElementById('assetPriceInput').value) || 0,
+                currency: document.getElementById('assetCurrencySelect').value,
+                fixedAmount: parseFloat(document.getElementById('assetFixedAmountInput').value) || 0
+            };
+            if (editId) {
+                const idx = assets.findIndex(x => x.id === Number(editId));
+                if (idx > -1) assets[idx] = payload;
+            } else {
+                assets.unshift(payload);
+            }
+            closeModal('assetModal');
+            renderAll();
+            showToast('บันทึกข้อมูลสินทรัพย์เรียบร้อย');
+        }
+
+        // --- Debt Modal ---
+        function openDebtModal(id = null) {
+            document.getElementById('debtForm').reset();
+            if (id) {
+                const d = debts.find(x => x.id === id);
+                document.getElementById('debtModalTitle').textContent = 'แก้ไขรายการหนี้สิน';
+                document.getElementById('editDebtId').value = d.id;
+                document.getElementById('debtMemberSelect').value = d.memberId;
+                document.getElementById('debtCategorySelect').value = d.categoryId;
+                document.getElementById('debtNameInput').value = d.name;
+                document.getElementById('debtBalanceInput').value = d.balance;
+                document.getElementById('debtNoteInput').value = d.note;
+            } else {
+                document.getElementById('debtModalTitle').textContent = 'เพิ่มรายการหนี้สิน';
+                document.getElementById('editDebtId').value = '';
+                if (activeMemberId !== 'ALL') document.getElementById('debtMemberSelect').value = activeMemberId;
+            }
+            document.getElementById('debtModal').classList.remove('hidden');
+        }
+
+        function saveDebt(e) {
+            e.preventDefault();
+            const editId = document.getElementById('editDebtId').value;
+            const payload = {
+                id: editId ? Number(editId) : Date.now(),
+                memberId: document.getElementById('debtMemberSelect').value,
+                categoryId: document.getElementById('debtCategorySelect').value,
+                name: document.getElementById('debtNameInput').value.trim(),
+                balance: parseFloat(document.getElementById('debtBalanceInput').value) || 0,
+                note: document.getElementById('debtNoteInput').value.trim()
+            };
+            if (editId) {
+                const idx = debts.findIndex(x => x.id === Number(editId));
+                if (idx > -1) debts[idx] = payload;
+            } else {
+                debts.unshift(payload);
+            }
+            closeModal('debtModal');
+            renderAll();
+            showToast('บันทึกข้อมูลหนี้สินเรียบร้อย');
+        }
+
+        // --- Income Modal ---
+        function openIncomeModal(id = null) {
+            document.getElementById('incomeForm').reset();
+            if (id) {
+                const inc = incomes.find(x => x.id === id);
+                document.getElementById('incomeModalTitle').textContent = 'แก้ไขรายการรายได้';
+                document.getElementById('editIncomeId').value = inc.id;
+                document.getElementById('incomeMemberSelect').value = inc.memberId;
+                document.getElementById('incomeCategorySelect').value = inc.categoryId;
+                document.getElementById('incomeSourceInput').value = inc.source;
+                document.getElementById('incomeAnnualAmountInput').value = inc.annualAmount;
+            } else {
+                document.getElementById('incomeModalTitle').textContent = 'เพิ่มรายการรายได้ต่อปี';
+                document.getElementById('editIncomeId').value = '';
+                if (activeMemberId !== 'ALL') document.getElementById('incomeMemberSelect').value = activeMemberId;
+            }
+            document.getElementById('incomeModal').classList.remove('hidden');
+        }
+
+        function saveIncome(e) {
+            e.preventDefault();
+            const editId = document.getElementById('editIncomeId').value;
+            const payload = {
+                id: editId ? Number(editId) : Date.now(),
+                memberId: document.getElementById('incomeMemberSelect').value,
+                categoryId: document.getElementById('incomeCategorySelect').value,
+                source: document.getElementById('incomeSourceInput').value.trim(),
+                annualAmount: parseFloat(document.getElementById('incomeAnnualAmountInput').value) || 0
+            };
+            if (editId) {
+                const idx = incomes.findIndex(x => x.id === Number(editId));
+                if (idx > -1) incomes[idx] = payload;
+            } else {
+                incomes.unshift(payload);
+            }
+            closeModal('incomeModal');
+            renderAll();
+            showToast('บันทึกข้อมูลรายได้ต่อปีเรียบร้อย');
+        }
+
+        // --- Actual Expense Modal ---
+        function openActualExpenseModal(id = null) {
+            document.getElementById('actualExpForm').reset();
+            if (id) {
+                const exp = actualExpenses.find(x => x.id === id);
+                document.getElementById('actualExpModalTitle').textContent = 'แก้ไขรายการค่าใช้จ่ายจริง';
+                document.getElementById('editActualExpId').value = exp.id;
+                document.getElementById('actualExpMemberSelect').value = exp.memberId;
+                document.getElementById('actualExpCategorySelect').value = exp.categoryId;
+                document.getElementById('actualExpNameInput').value = exp.name;
+                document.getElementById('actualExpAnnualInput').value = exp.annualAmount;
+            } else {
+                document.getElementById('actualExpModalTitle').textContent = 'เพิ่มรายการค่าใช้จ่ายจริง';
+                document.getElementById('editActualExpId').value = '';
+                if (activeMemberId !== 'ALL') document.getElementById('actualExpMemberSelect').value = activeMemberId;
+            }
+            document.getElementById('actualExpenseModal').classList.remove('hidden');
+        }
+
+        function saveActualExpense(e) {
+            e.preventDefault();
+            const editId = document.getElementById('editActualExpId').value;
+            const payload = {
+                id: editId ? Number(editId) : Date.now(),
+                memberId: document.getElementById('actualExpMemberSelect').value,
+                categoryId: document.getElementById('actualExpCategorySelect').value,
+                name: document.getElementById('actualExpNameInput').value.trim(),
+                annualAmount: parseFloat(document.getElementById('actualExpAnnualInput').value) || 0
+            };
+            if (editId) {
+                const idx = actualExpenses.findIndex(x => x.id === Number(editId));
+                if (idx > -1) actualExpenses[idx] = payload;
+            } else {
+                actualExpenses.unshift(payload);
+            }
+            closeModal('actualExpenseModal');
+            renderAll();
+            showToast('บันทึกค่าใช้จ่ายจริงเรียบร้อย');
+        }
+
+        // Generic Delete Item
+        function deleteItem(collectionName, id) {
+            if (collectionName === 'assets') assets = assets.filter(x => x.id !== id);
+            else if (collectionName === 'debts') debts = debts.filter(x => x.id !== id);
+            else if (collectionName === 'incomes') incomes = incomes.filter(x => x.id !== id);
+            else if (collectionName === 'actualExpenses') actualExpenses = actualExpenses.filter(x => x.id !== id);
+            renderAll();
+            showToast('ลบรายการเรียบร้อยแล้ว');
+        }
+
+        // --- Family Ages Modal ---
+        function openAgeModal() {
+            const form = document.getElementById('ageSettingsForm');
+            const members = familyMembers.filter(m => m.id !== 'ALL');
+            form.innerHTML = members.map(m => `
+                <div class="flex items-center justify-between bg-slate-50 p-3 rounded-xl border border-slate-200">
+                    <div>
+                        <span class="font-bold text-slate-800 text-sm">${m.name}</span>
+                        <span class="text-xs text-slate-500 block">${m.role} (ประมาณการถึงอายุ ${m.targetAge} ปี)</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <input type="number" name="age_${m.id}" min="0" max="${m.targetAge}" value="${m.age}" required
+                            class="w-16 bg-white border border-slate-300 rounded-lg px-2 py-1 text-center font-bold text-slate-900">
+                        <span class="text-xs text-slate-500">ปี</span>
+                    </div>
+                </div>
+            `).join('') + `
+                <div class="flex justify-end gap-2 pt-3">
+                    <button type="button" onclick="closeModal('ageModal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm">ยกเลิก</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-sm font-medium">บันทึกอายุ</button>
+                </div>
+            `;
+            document.getElementById('ageModal').classList.remove('hidden');
+        }
+
+        function saveMemberAges(e) {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            familyMembers.forEach(m => {
+                if (m.id !== 'ALL') {
+                    const val = parseInt(formData.get(`age_${m.id}`), 10);
+                    if (!isNaN(val) && val >= 0) m.age = val;
+                }
+            });
+            closeModal('ageModal');
+            renderMemberTabs();
+            renderAll();
+            showToast('อัปเดตอายุสมาชิกและคำนวณประมาณการค่าใช้จ่ายใหม่แล้ว');
+        }
+
+        // --- Universal Category Manager Modal ---
+        function openCategoryModal() {
+            switchCatManagerDomain('assets');
+            document.getElementById('categoryModal').classList.remove('hidden');
+        }
+
+        function switchCatManagerDomain(domain) {
+            activeCatManagerDomain = domain;
+            ['assets', 'liabilities', 'income', 'expenses'].forEach(d => {
+                const btn = document.getElementById(`catDom-${d}`);
+                btn.className = d === domain 
+                    ? 'cat-dom-btn py-1.5 rounded-lg text-xs font-bold bg-white text-blue-600 shadow-sm'
+                    : 'cat-dom-btn py-1.5 rounded-lg text-xs font-medium text-slate-600';
+            });
+            document.getElementById('newAssetCalcTypeSelect').classList.toggle('hidden', domain !== 'assets');
+            renderCategoryManagerList();
+        }
+
+        function renderCategoryManagerList() {
+            let list = [], items = [];
+            if (activeCatManagerDomain === 'assets') { list = assetCategories; items = assets; }
+            else if (activeCatManagerDomain === 'liabilities') { list = debtCategories; items = debts; }
+            else if (activeCatManagerDomain === 'income') { list = incomeCategories; items = incomes; }
+            else if (activeCatManagerDomain === 'expenses') { list = actualExpenseCategories; items = actualExpenses; }
+
+            document.getElementById('categoryManagerList').innerHTML = list.map(c => {
+                const count = items.filter(x => x.categoryId === c.id).length;
+                return `
+                    <div class="flex items-center justify-between px-4 py-2.5 bg-white hover:bg-slate-50">
+                        <div>
+                            <p class="text-sm font-semibold text-slate-800">${c.name}</p>
+                            <span class="text-xs text-slate-400">
+                                ${activeCatManagerDomain === 'assets' ? (c.type === 'market' ? 'Unit × Price • ' : 'ยอดเงินตรง • ') : ''}ใช้งานอยู่ ${count} รายการ
+                            </span>
+                        </div>
+                        <button onclick="deleteCategoryItem('${c.id}')" class="text-xs px-2.5 py-1 rounded-lg border border-rose-200 text-rose-600 hover:bg-rose-50">ลบ</button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function addCategoryItem(e) {
+            e.preventDefault();
+            const name = document.getElementById('newCategoryNameInput').value.trim();
+            if (!name) return;
+            const palette = ['#0ea5e9', '#14b8a6', '#8b5cf6', '#ec4899', '#f97316', '#6366f1'];
+            const newId = 'cat_' + Date.now();
+
+            if (activeCatManagerDomain === 'assets') {
+                assetCategories.push({
+                    id: newId, name,
+                    type: document.getElementById('newAssetCalcTypeSelect').value,
+                    defaultCurrency: 'THB',
+                    color: palette[assetCategories.length % palette.length]
+                });
+            } else if (activeCatManagerDomain === 'liabilities') {
+                debtCategories.push({ id: newId, name, color: '#e11d48', icon: 'fa-file-invoice-dollar' });
+            } else if (activeCatManagerDomain === 'income') {
+                incomeCategories.push({ id: newId, name });
+            } else if (activeCatManagerDomain === 'expenses') {
+                actualExpenseCategories.push({ id: newId, name });
+            }
+
+            document.getElementById('newCategoryNameInput').value = '';
+            populateAllDropdowns();
+            renderCategoryManagerList();
+            renderAll();
+            showToast(`เพิ่มหมวดหมู่ "${name}" เรียบร้อยแล้ว`);
+        }
+
+        function deleteCategoryItem(catId) {
+            let items = [];
+            if (activeCatManagerDomain === 'assets') items = assets;
+            else if (activeCatManagerDomain === 'liabilities') items = debts;
+            else if (activeCatManagerDomain === 'income') items = incomes;
+            else if (activeCatManagerDomain === 'expenses') items = actualExpenses;
+
+            if (items.some(x => x.categoryId === catId)) {
+                showToast('ไม่สามารถลบหมวดหมู่ที่มีรายการใช้งานอยู่ได้', true);
+                return;
+            }
+
+            if (activeCatManagerDomain === 'assets') assetCategories = assetCategories.filter(c => c.id !== catId);
+            else if (activeCatManagerDomain === 'liabilities') debtCategories = debtCategories.filter(c => c.id !== catId);
+            else if (activeCatManagerDomain === 'income') incomeCategories = incomeCategories.filter(c => c.id !== catId);
+            else if (activeCatManagerDomain === 'expenses') actualExpenseCategories = actualExpenseCategories.filter(c => c.id !== catId);
+
+            populateAllDropdowns();
+            renderCategoryManagerList();
+            renderAll();
+            showToast('ลบหมวดหมู่เรียบร้อยแล้ว');
+        }
+
+        // Toast Notification
+        function showToast(msg, isError = false) {
+            const container = document.getElementById('toastContainer');
+            const el = document.createElement('div');
+            el.className = `flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium text-white transition-all ${isError ? 'bg-rose-600' : 'bg-slate-900'}`;
+            el.innerHTML = `<i class="fa-solid ${isError ? 'fa-circle-exclamation' : 'fa-circle-check text-emerald-400'}"></i><span>${msg}</span>`;
+            container.appendChild(el);
+            setTimeout(() => { el.classList.add('opacity-0'); setTimeout(() => el.remove(), 300); }, 3000);
+        }
+    </script>
+</body>
+</html>

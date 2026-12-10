@@ -1,0 +1,1342 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  INITIAL_ACTUAL_EXPENSE_CATEGORIES,
+  INITIAL_ACTUAL_EXPENSES,
+  INITIAL_ASSET_CATEGORIES,
+  INITIAL_ASSETS,
+  INITIAL_DEBT_CATEGORIES,
+  INITIAL_DEBTS,
+  INITIAL_EXPENSE_PROJECTIONS,
+  INITIAL_FAMILY_MEMBERS,
+  INITIAL_INCOME_CATEGORIES,
+  INITIAL_INCOMES,
+  INITIAL_USD_TO_THB_RATE,
+} from '@/data/familyInitialData';
+import {
+  ActualExpenseItem,
+  AssetCategory,
+  AssetCategoryType,
+  AssetItem,
+  ConcreteMemberId,
+  DebtCategory,
+  DebtItem,
+  ExpenseProjectionsMap,
+  FamilyFinancialSnapshot,
+  FamilyMember,
+  GoogleSheetsMode,
+  IncomeItem,
+  MemberExpenseProjectionRate,
+  MemberId,
+  ModuleTab,
+  SimpleCategory,
+  ToastMessage,
+} from '@/types/finance';
+import {
+  calculateAgeFromBirthDate,
+  calculateMemberProjection,
+  formatTHB,
+  getAssetThbValue,
+  getMemberAge,
+} from '@/utils/calculations';
+import AssetsTab from '@/components/AssetsTab';
+import LiabilitiesTab from '@/components/LiabilitiesTab';
+import IncomeTab from '@/components/IncomeTab';
+import ExpensesProjectionTab from '@/components/ExpensesProjectionTab';
+import AssetModal from '@/components/modals/AssetModal';
+import DebtModal from '@/components/modals/DebtModal';
+import IncomeModal from '@/components/modals/IncomeModal';
+import ActualExpenseModal from '@/components/modals/ActualExpenseModal';
+import AgeSettingsModal from '@/components/modals/AgeSettingsModal';
+import CategoryManagerModal from '@/components/modals/CategoryManagerModal';
+import GoogleSheetsSyncModal, { SyncStatus } from '@/components/modals/GoogleSheetsSyncModal';
+
+const LOCAL_STORAGE_KEY = 'family_financial_tracker_snapshot_v1';
+
+const MODULE_TABS: { id: ModuleTab; label: string; icon: string }[] = [
+  { id: 'assets', label: '1. สินทรัพย์ (Assets)', icon: 'fa-chart-pie' },
+  { id: 'liabilities', label: '2. หนี้สิน (Liabilities)', icon: 'fa-file-invoice-dollar' },
+  { id: 'income', label: '3. รายได้ต่อปี (Income)', icon: 'fa-hand-holding-dollar' },
+  { id: 'expenses', label: '4. ค่าใช้จ่าย & ประมาณการ', icon: 'fa-calculator' },
+];
+
+export default function FamilyFinancialTracker() {
+  // Core Financial State (initialized from src/data/familyInitialData.ts)
+  const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>(INITIAL_FAMILY_MEMBERS);
+  const [assetCategories, setAssetCategories] = useState<AssetCategory[]>(INITIAL_ASSET_CATEGORIES);
+  const [debtCategories, setDebtCategories] = useState<DebtCategory[]>(INITIAL_DEBT_CATEGORIES);
+  const [incomeCategories, setIncomeCategories] = useState<SimpleCategory[]>(INITIAL_INCOME_CATEGORIES);
+  const [actualExpenseCategories, setActualExpenseCategories] = useState<SimpleCategory[]>(
+    INITIAL_ACTUAL_EXPENSE_CATEGORIES
+  );
+
+  const [assets, setAssets] = useState<AssetItem[]>(INITIAL_ASSETS);
+  const [debts, setDebts] = useState<DebtItem[]>(INITIAL_DEBTS);
+  const [incomes, setIncomes] = useState<IncomeItem[]>(INITIAL_INCOMES);
+  const [actualExpenses, setActualExpenses] = useState<ActualExpenseItem[]>(INITIAL_ACTUAL_EXPENSES);
+  const [expenseProjections, setExpenseProjections] = useState<ExpenseProjectionsMap>(
+    INITIAL_EXPENSE_PROJECTIONS
+  );
+
+  // Navigation & Global Control State
+  const [activeMemberId, setActiveMemberId] = useState<MemberId>('ALL');
+  const [activeModuleTab, setActiveModuleTab] = useState<ModuleTab>('assets');
+  const [usdToThbRate, setUsdToThbRate] = useState<number>(INITIAL_USD_TO_THB_RATE);
+  const [usdRateInput, setUsdRateInput] = useState<string>(INITIAL_USD_TO_THB_RATE.toFixed(2));
+  const [isRefreshingPrices, setIsRefreshingPrices] = useState<boolean>(false);
+  const [priceFlashKey, setPriceFlashKey] = useState<number>(0);
+  const [lastUpdatedText, setLastUpdatedText] = useState<string>('วันนี้');
+
+  // Toast State
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  // Modal States
+  const [assetModalOpen, setAssetModalOpen] = useState<boolean>(false);
+  const [editingAsset, setEditingAsset] = useState<AssetItem | null>(null);
+
+  const [debtModalOpen, setDebtModalOpen] = useState<boolean>(false);
+  const [editingDebt, setEditingDebt] = useState<DebtItem | null>(null);
+
+  const [incomeModalOpen, setIncomeModalOpen] = useState<boolean>(false);
+  const [editingIncome, setEditingIncome] = useState<IncomeItem | null>(null);
+
+  const [actualExpModalOpen, setActualExpModalOpen] = useState<boolean>(false);
+  const [editingActualExp, setEditingActualExp] = useState<ActualExpenseItem | null>(null);
+
+  const [ageModalOpen, setAgeModalOpen] = useState<boolean>(false);
+  const [categoryModalOpen, setCategoryModalOpen] = useState<boolean>(false);
+  const [syncModalOpen, setSyncModalOpen] = useState<boolean>(false);
+
+  // Persistence & Google Sheets Sync State
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('loading');
+  const [sheetsMode, setSheetsMode] = useState<GoogleSheetsMode>('unconfigured');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  const isHydratedRef = useRef<boolean>(false);
+  const lastPersistedJsonRef = useRef<string>('');
+  const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const currentSnapshot = useMemo<FamilyFinancialSnapshot>(
+    () => ({
+      familyMembers,
+      assetCategories,
+      debtCategories,
+      incomeCategories,
+      actualExpenseCategories,
+      assets,
+      debts,
+      incomes,
+      actualExpenses,
+      expenseProjections,
+      usdToThbRate,
+    }),
+    [
+      familyMembers,
+      assetCategories,
+      debtCategories,
+      incomeCategories,
+      actualExpenseCategories,
+      assets,
+      debts,
+      incomes,
+      actualExpenses,
+      expenseProjections,
+      usdToThbRate,
+    ]
+  );
+
+  const applySnapshot = useCallback((snap: FamilyFinancialSnapshot) => {
+    const normalized: FamilyFinancialSnapshot = {
+      familyMembers:
+        Array.isArray(snap.familyMembers) && snap.familyMembers.length > 0
+          ? snap.familyMembers.map((m) => {
+              const fallback = INITIAL_FAMILY_MEMBERS.find((im) => im.id === m.id);
+              const birthDate =
+                m.id === 'ALL' ? null : m.birthDate ?? fallback?.birthDate ?? null;
+              const computedAge =
+                m.id === 'ALL'
+                  ? null
+                  : birthDate
+                    ? calculateAgeFromBirthDate(birthDate) ?? m.age
+                    : m.age;
+              return {
+                ...m,
+                birthDate,
+                age: computedAge,
+              };
+            })
+          : INITIAL_FAMILY_MEMBERS,
+      assetCategories:
+        Array.isArray(snap.assetCategories) && snap.assetCategories.length > 0
+          ? snap.assetCategories
+          : INITIAL_ASSET_CATEGORIES,
+      debtCategories:
+        Array.isArray(snap.debtCategories) && snap.debtCategories.length > 0
+          ? snap.debtCategories
+          : INITIAL_DEBT_CATEGORIES,
+      incomeCategories:
+        Array.isArray(snap.incomeCategories) && snap.incomeCategories.length > 0
+          ? snap.incomeCategories
+          : INITIAL_INCOME_CATEGORIES,
+      actualExpenseCategories:
+        Array.isArray(snap.actualExpenseCategories) && snap.actualExpenseCategories.length > 0
+          ? snap.actualExpenseCategories
+          : INITIAL_ACTUAL_EXPENSE_CATEGORIES,
+      assets: Array.isArray(snap.assets) ? snap.assets : INITIAL_ASSETS,
+      debts: Array.isArray(snap.debts) ? snap.debts : INITIAL_DEBTS,
+      incomes: Array.isArray(snap.incomes) ? snap.incomes : INITIAL_INCOMES,
+      actualExpenses: Array.isArray(snap.actualExpenses)
+        ? snap.actualExpenses
+        : INITIAL_ACTUAL_EXPENSES,
+      expenseProjections: snap.expenseProjections || INITIAL_EXPENSE_PROJECTIONS,
+      usdToThbRate:
+        typeof snap.usdToThbRate === 'number' && snap.usdToThbRate > 0
+          ? snap.usdToThbRate
+          : INITIAL_USD_TO_THB_RATE,
+    };
+
+    lastPersistedJsonRef.current = JSON.stringify(normalized);
+    setFamilyMembers(normalized.familyMembers);
+    setAssetCategories(normalized.assetCategories);
+    setDebtCategories(normalized.debtCategories);
+    setIncomeCategories(normalized.incomeCategories);
+    setActualExpenseCategories(normalized.actualExpenseCategories);
+    setAssets(normalized.assets);
+    setDebts(normalized.debts);
+    setIncomes(normalized.incomes);
+    setActualExpenses(normalized.actualExpenses);
+    setExpenseProjections(normalized.expenseProjections);
+    setUsdToThbRate(normalized.usdToThbRate);
+    setUsdRateInput(normalized.usdToThbRate.toFixed(2));
+  }, []);
+
+  const updateTimestamp = useCallback(() => {
+    const now = new Date();
+    setLastUpdatedText(`วันนี้, ${now.toLocaleTimeString('th-TH')} น.`);
+  }, []);
+
+  useEffect(() => {
+    updateTimestamp();
+  }, [updateTimestamp]);
+
+  const showToast = useCallback((message: string, isError = false) => {
+    const id = Date.now() + Math.floor(Math.random() * 1000);
+    setToasts((prev) => [...prev, { id, message, isError }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3200);
+  }, []);
+
+  const persistSnapshotToGoogleSheets = useCallback(
+    async (snap: FamilyFinancialSnapshot, showSuccessToast = false) => {
+      setSyncStatus('saving_sheets');
+      setSyncError(null);
+      try {
+        const res = await fetch('/api/family-data', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ snapshot: snap }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data?.ok) {
+          throw new Error(data?.error || 'บันทึกลง Google Sheets ไม่สำเร็จ');
+        }
+        setSyncStatus('saved_sheets');
+        setLastSyncedAt(data.updatedAt || new Date().toISOString());
+        if (showSuccessToast) {
+          showToast('บันทึกลง Google Sheets เรียบร้อยแล้ว');
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'ไม่สามารถบันทึก Google Sheets ได้';
+        setSyncStatus('error');
+        setSyncError(msg);
+        showToast(`ซิงค์ Google Sheets ล้มเหลว: ${msg}`, true);
+      }
+    },
+    [showToast]
+  );
+
+  // Initial Load: localStorage (instant) -> Google Sheets (source of truth if configured)
+  useEffect(() => {
+    let cancelled = false;
+
+    async function hydrateData() {
+      let localSnap: FamilyFinancialSnapshot | null = null;
+      try {
+        const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as FamilyFinancialSnapshot;
+          if (parsed && Array.isArray(parsed.familyMembers)) {
+            localSnap = parsed;
+            applySnapshot(parsed);
+            if (parsed.updatedAt) setLastSyncedAt(parsed.updatedAt);
+          }
+        }
+      } catch {
+        // Ignore corrupted localStorage
+      }
+
+      try {
+        const res = await fetch('/api/family-data', { cache: 'no-store' });
+        const data = await res.json();
+        if (cancelled) return;
+
+        const mode: GoogleSheetsMode = data?.mode || 'unconfigured';
+        setSheetsMode(mode);
+
+        if (!data?.configured) {
+          setSyncStatus('local_only');
+          isHydratedRef.current = true;
+          return;
+        }
+
+        if (!res.ok) {
+          setSyncStatus('error');
+          setSyncError(data?.error || 'ไม่สามารถเชื่อมต่อ Google Sheets ได้');
+          isHydratedRef.current = true;
+          return;
+        }
+
+        if (data.hasData && data.snapshot) {
+          applySnapshot(data.snapshot);
+          try {
+            window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data.snapshot));
+          } catch {
+            // Ignore quota errors
+          }
+          setLastSyncedAt(data.snapshot.updatedAt || new Date().toISOString());
+          setSyncStatus('saved_sheets');
+          isHydratedRef.current = true;
+        } else {
+          // Connected to a brand-new empty Google Sheet -> seed it automatically!
+          isHydratedRef.current = true;
+          const seedSnapshot: FamilyFinancialSnapshot = localSnap ?? {
+            familyMembers: INITIAL_FAMILY_MEMBERS,
+            assetCategories: INITIAL_ASSET_CATEGORIES,
+            debtCategories: INITIAL_DEBT_CATEGORIES,
+            incomeCategories: INITIAL_INCOME_CATEGORIES,
+            actualExpenseCategories: INITIAL_ACTUAL_EXPENSE_CATEGORIES,
+            assets: INITIAL_ASSETS,
+            debts: INITIAL_DEBTS,
+            incomes: INITIAL_INCOMES,
+            actualExpenses: INITIAL_ACTUAL_EXPENSES,
+            expenseProjections: INITIAL_EXPENSE_PROJECTIONS,
+            usdToThbRate: INITIAL_USD_TO_THB_RATE,
+          };
+          await persistSnapshotToGoogleSheets(seedSnapshot, false);
+          if (!cancelled) {
+            showToast('เชื่อมต่อ Google Sheets และสร้างตารางเริ่มต้น 8 ชีตอัตโนมัติแล้ว');
+          }
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setSyncStatus('local_only');
+        setSyncError(err instanceof Error ? err.message : null);
+        isHydratedRef.current = true;
+      }
+    }
+
+    hydrateData();
+    return () => {
+      cancelled = true;
+    };
+  }, [applySnapshot, persistSnapshotToGoogleSheets, showToast]);
+
+  // Auto-save whenever any financial data changes
+  useEffect(() => {
+    if (!isHydratedRef.current) return;
+
+    const serialized = JSON.stringify(currentSnapshot);
+    if (serialized === lastPersistedJsonRef.current) {
+      return;
+    }
+    lastPersistedJsonRef.current = serialized;
+
+    const stamped: FamilyFinancialSnapshot = {
+      ...currentSnapshot,
+      updatedAt: new Date().toISOString(),
+    };
+
+    try {
+      window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(stamped));
+    } catch {
+      // Ignore storage quota issues
+    }
+
+    if (sheetsMode === 'unconfigured') {
+      setLastSyncedAt(stamped.updatedAt ?? null);
+      setSyncStatus('local_only');
+      return;
+    }
+
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+    }
+
+    setSyncStatus('saving_sheets');
+    autoSaveTimerRef.current = setTimeout(() => {
+      persistSnapshotToGoogleSheets(stamped, false);
+    }, 800);
+
+    return () => {
+      if (autoSaveTimerRef.current) {
+        clearTimeout(autoSaveTimerRef.current);
+      }
+    };
+  }, [currentSnapshot, sheetsMode, persistSnapshotToGoogleSheets]);
+
+  const handleReloadFromSheets = async () => {
+    setSyncStatus('loading');
+    setSyncError(null);
+    try {
+      const res = await fetch('/api/family-data', { cache: 'no-store' });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'โหลดข้อมูลจาก Google Sheets ไม่สำเร็จ');
+      }
+      if (data?.hasData && data.snapshot) {
+        applySnapshot(data.snapshot);
+        window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data.snapshot));
+        setLastSyncedAt(data.snapshot.updatedAt || new Date().toISOString());
+        setSyncStatus('saved_sheets');
+        showToast('โหลดข้อมูลล่าสุดจาก Google Sheets เรียบร้อยแล้ว');
+      } else {
+        setSyncStatus('saved_sheets');
+        showToast('ไม่พบข้อมูลใน Google Sheets', true);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'โหลดข้อมูลไม่สำเร็จ';
+      setSyncStatus('error');
+      setSyncError(msg);
+      showToast(msg, true);
+    }
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(currentSnapshot, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `family-financial-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('ดาวน์โหลดไฟล์สำรองข้อมูล JSON เรียบร้อยแล้ว');
+  };
+
+  // Exchange Rate Update
+  const handleExchangeRateCommit = (val: string) => {
+    const parsed = parseFloat(val);
+    if (!isNaN(parsed) && parsed > 0) {
+      setUsdToThbRate(parsed);
+      setUsdRateInput(parsed.toFixed(2));
+      showToast(`อัปเดตเรต USD/THB เป็น ${parsed.toFixed(2)} บาท`);
+    } else {
+      setUsdRateInput(usdToThbRate.toFixed(2));
+    }
+  };
+
+  // Live Market Price Refresh (Yahoo Finance + CoinGecko/Binance + SEC/Daily Thai Fund NAV + USD/THB)
+  const handleRefreshLivePrices = async () => {
+    if (isRefreshingPrices) return;
+    setIsRefreshingPrices(true);
+
+    try {
+      const marketAssets = assets.filter((a) => {
+        const cat = assetCategories.find((c) => c.id === a.categoryId);
+        return cat?.type === 'market';
+      });
+
+      const res = await fetch('/api/market-prices', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          includeExchangeRate: true,
+          items: marketAssets.map((a) => ({
+            id: a.id,
+            symbol: a.symbol,
+            ticker: a.ticker,
+            categoryId: a.categoryId,
+            currency: a.currency,
+          })),
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'ไม่สามารถดึงราคาตลาดล่าสุดได้');
+      }
+
+      const resultById = new Map<
+        number,
+        {
+          price: number | null;
+          currency: 'THB' | 'USD';
+          source: string;
+          asOf?: string;
+          resolvedTicker?: string;
+          error?: string;
+        }
+      >();
+
+      let updatedCount = 0;
+      const missingLabels: string[] = [];
+
+      if (Array.isArray(data.results)) {
+        for (const r of data.results) {
+          if (typeof r.id === 'number') {
+            resultById.set(r.id, r);
+          }
+          if (typeof r.price === 'number' && r.price > 0) {
+            updatedCount += 1;
+          } else if (r.symbol) {
+            missingLabels.push(r.resolvedTicker || r.symbol);
+          }
+        }
+      }
+
+      setAssets((prev) =>
+        prev.map((a) => {
+          const updated = resultById.get(a.id);
+          if (updated && typeof updated.price === 'number' && updated.price > 0) {
+            return {
+              ...a,
+              price: updated.price,
+              currency: updated.currency || a.currency,
+              priceSource: updated.source,
+              priceUpdatedAt: updated.asOf || data.fetchedAt,
+            };
+          }
+          return a;
+        })
+      );
+
+      let fxNote = '';
+      if (data.usdToThb && typeof data.usdToThb.rate === 'number' && data.usdToThb.rate > 0) {
+        setUsdToThbRate(data.usdToThb.rate);
+        setUsdRateInput(data.usdToThb.rate.toFixed(2));
+        fxNote = ` • USD/THB ${data.usdToThb.rate.toFixed(2)} ฿`;
+      }
+
+      setPriceFlashKey((k) => k + 1);
+      updateTimestamp();
+      showToast(
+        `อัปเดตราคาจริงสำเร็จ ${updatedCount}/${marketAssets.length} รายการ${fxNote}`
+      );
+
+      if (missingLabels.length > 0) {
+        showToast(
+          `ไม่พบรหัสราคาสำหรับ: ${missingLabels.join(', ')} (แก้ไขรหัส Ticker ได้ในปุ่มแก้ไข)`,
+          true
+        );
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'เกิดข้อผิดพลาดในการอัปเดตราคาตลาดจริง',
+        true
+      );
+    } finally {
+      setIsRefreshingPrices(false);
+    }
+  };
+
+  // Active Member Object
+  const activeMember = useMemo(
+    () => familyMembers.find((m) => m.id === activeMemberId) ?? familyMembers[0],
+    [familyMembers, activeMemberId]
+  );
+
+  // Top-Level KPI Calculations
+  const summaryStats = useMemo(() => {
+    const mAssets =
+      activeMemberId === 'ALL' ? assets : assets.filter((a) => a.memberId === activeMemberId);
+    const mDebts =
+      activeMemberId === 'ALL' ? debts : debts.filter((d) => d.memberId === activeMemberId);
+    const mIncomes =
+      activeMemberId === 'ALL' ? incomes : incomes.filter((i) => i.memberId === activeMemberId);
+    const mActualExp =
+      activeMemberId === 'ALL'
+        ? actualExpenses
+        : actualExpenses.filter((e) => e.memberId === activeMemberId);
+
+    let totalAssets = 0;
+    let marketAssets = 0;
+    let insAssets = 0;
+
+    mAssets.forEach((a) => {
+      const val = getAssetThbValue(a, assetCategories, usdToThbRate);
+      totalAssets += val;
+      const cat = assetCategories.find((c) => c.id === a.categoryId);
+      if (cat?.type === 'market') marketAssets += val;
+      else insAssets += val;
+    });
+
+    const totalDebts = mDebts.reduce((s, d) => s + (Number(d.balance) || 0), 0);
+    const totalIncome = mIncomes.reduce((s, i) => s + (Number(i.annualAmount) || 0), 0);
+    const totalActualExp = mActualExp.reduce((s, e) => s + (Number(e.annualAmount) || 0), 0);
+
+    let totalProjectedExp = 0;
+    if (activeMemberId === 'ALL') {
+      familyMembers
+        .filter((m) => m.id !== 'ALL')
+        .forEach((m) => {
+          totalProjectedExp += calculateMemberProjection(m, expenseProjections).grandTotal;
+        });
+    } else {
+      totalProjectedExp = calculateMemberProjection(activeMember, expenseProjections).grandTotal;
+    }
+
+    const netWorth = totalAssets - totalDebts;
+    const netCashflow = totalIncome - totalActualExp;
+    const savingsRate = totalIncome > 0 ? ((netCashflow / totalIncome) * 100).toFixed(1) : '0';
+    const debtToAssetRatio = totalAssets > 0 ? ((totalDebts / totalAssets) * 100).toFixed(1) : '0';
+    const marketPct = totalAssets > 0 ? ((marketAssets / totalAssets) * 100).toFixed(0) : '0';
+    const insPct = totalAssets > 0 ? ((insAssets / totalAssets) * 100).toFixed(0) : '0';
+
+    return {
+      totalAssets,
+      assetCount: mAssets.length,
+      marketPct,
+      insPct,
+      totalDebts,
+      debtCount: mDebts.length,
+      totalIncome,
+      totalActualExp,
+      totalProjectedExp,
+      netWorth,
+      netCashflow,
+      savingsRate,
+      debtToAssetRatio,
+    };
+  }, [
+    activeMemberId,
+    activeMember,
+    familyMembers,
+    assets,
+    debts,
+    incomes,
+    actualExpenses,
+    assetCategories,
+    usdToThbRate,
+    expenseProjections,
+  ]);
+
+  // CRUD Handlers: Assets
+  const handleSaveAsset = (payload: AssetItem, isEdit: boolean) => {
+    setAssets((prev) =>
+      isEdit ? prev.map((x) => (x.id === payload.id ? payload : x)) : [payload, ...prev]
+    );
+    setAssetModalOpen(false);
+    setEditingAsset(null);
+    showToast('บันทึกข้อมูลสินทรัพย์เรียบร้อย');
+  };
+
+  const handleDeleteAsset = (id: number) => {
+    setAssets((prev) => prev.filter((x) => x.id !== id));
+    showToast('ลบรายการเรียบร้อยแล้ว');
+  };
+
+  // CRUD Handlers: Debts
+  const handleSaveDebt = (payload: DebtItem, isEdit: boolean) => {
+    setDebts((prev) =>
+      isEdit ? prev.map((x) => (x.id === payload.id ? payload : x)) : [payload, ...prev]
+    );
+    setDebtModalOpen(false);
+    setEditingDebt(null);
+    showToast('บันทึกข้อมูลหนี้สินเรียบร้อย');
+  };
+
+  const handleDeleteDebt = (id: number) => {
+    setDebts((prev) => prev.filter((x) => x.id !== id));
+    showToast('ลบรายการเรียบร้อยแล้ว');
+  };
+
+  // CRUD Handlers: Incomes
+  const handleSaveIncome = (payload: IncomeItem, isEdit: boolean) => {
+    setIncomes((prev) =>
+      isEdit ? prev.map((x) => (x.id === payload.id ? payload : x)) : [payload, ...prev]
+    );
+    setIncomeModalOpen(false);
+    setEditingIncome(null);
+    showToast('บันทึกข้อมูลรายได้ต่อปีเรียบร้อย');
+  };
+
+  const handleDeleteIncome = (id: number) => {
+    setIncomes((prev) => prev.filter((x) => x.id !== id));
+    showToast('ลบรายการเรียบร้อยแล้ว');
+  };
+
+  // CRUD Handlers: Actual Expenses & Projections
+  const handleSaveActualExpense = (payload: ActualExpenseItem, isEdit: boolean) => {
+    setActualExpenses((prev) =>
+      isEdit ? prev.map((x) => (x.id === payload.id ? payload : x)) : [payload, ...prev]
+    );
+    setActualExpModalOpen(false);
+    setEditingActualExp(null);
+    showToast('บันทึกค่าใช้จ่ายจริงเรียบร้อย');
+  };
+
+  const handleDeleteActualExpense = (id: number) => {
+    setActualExpenses((prev) => prev.filter((x) => x.id !== id));
+    showToast('ลบรายการเรียบร้อยแล้ว');
+  };
+
+  const handleUpdateProjectionRate = (
+    memberId: ConcreteMemberId,
+    field: keyof MemberExpenseProjectionRate,
+    value: number,
+    notify = false
+  ) => {
+    setExpenseProjections((prev) => ({
+      ...prev,
+      [memberId]: {
+        ...prev[memberId],
+        [field]: value,
+      },
+    }));
+    if (notify) {
+      showToast('อัปเดตตัวเลขประมาณการค่าใช้จ่ายเรียบร้อยแล้ว');
+    }
+  };
+
+  // Family Birth Dates Save Handler (dd.mm.yyyy CE)
+  const handleSaveMemberBirthDates = (birthDates: Record<ConcreteMemberId, string>) => {
+    setFamilyMembers((prev) =>
+      prev.map((m) => {
+        if (m.id === 'ALL') return m;
+        const nextDob = birthDates[m.id] ?? m.birthDate;
+        const nextAge = nextDob ? calculateAgeFromBirthDate(nextDob) ?? m.age : m.age;
+        return { ...m, birthDate: nextDob, age: nextAge };
+      })
+    );
+    setAgeModalOpen(false);
+    showToast('อัปเดตวันเดือนปีเกิดสมาชิกและคำนวณประมาณการค่าใช้จ่ายใหม่แล้ว');
+  };
+
+  // Universal Category Manager Handlers
+  const handleAddCategory = (
+    domain: ModuleTab,
+    name: string,
+    assetType: AssetCategoryType
+  ) => {
+    const palette = ['#0ea5e9', '#14b8a6', '#8b5cf6', '#ec4899', '#f97316', '#6366f1'];
+    const newId = 'cat_' + Date.now();
+
+    if (domain === 'assets') {
+      setAssetCategories((prev) => [
+        ...prev,
+        {
+          id: newId,
+          name,
+          type: assetType,
+          defaultCurrency: 'THB',
+          color: palette[prev.length % palette.length],
+        },
+      ]);
+    } else if (domain === 'liabilities') {
+      setDebtCategories((prev) => [
+        ...prev,
+        { id: newId, name, color: '#e11d48', icon: 'fa-file-invoice-dollar' },
+      ]);
+    } else if (domain === 'income') {
+      setIncomeCategories((prev) => [...prev, { id: newId, name }]);
+    } else if (domain === 'expenses') {
+      setActualExpenseCategories((prev) => [...prev, { id: newId, name }]);
+    }
+
+    showToast(`เพิ่มหมวดหมู่ "${name}" เรียบร้อยแล้ว`);
+  };
+
+  const handleDeleteCategory = (domain: ModuleTab, catId: string) => {
+    const isInUse =
+      (domain === 'assets' && assets.some((x) => x.categoryId === catId)) ||
+      (domain === 'liabilities' && debts.some((x) => x.categoryId === catId)) ||
+      (domain === 'income' && incomes.some((x) => x.categoryId === catId)) ||
+      (domain === 'expenses' && actualExpenses.some((x) => x.categoryId === catId));
+
+    if (isInUse) {
+      showToast('ไม่สามารถลบหมวดหมู่ที่มีรายการใช้งานอยู่ได้', true);
+      return;
+    }
+
+    if (domain === 'assets') {
+      setAssetCategories((prev) => prev.filter((c) => c.id !== catId));
+    } else if (domain === 'liabilities') {
+      setDebtCategories((prev) => prev.filter((c) => c.id !== catId));
+    } else if (domain === 'income') {
+      setIncomeCategories((prev) => prev.filter((c) => c.id !== catId));
+    } else if (domain === 'expenses') {
+      setActualExpenseCategories((prev) => prev.filter((c) => c.id !== catId));
+    }
+
+    showToast('ลบหมวดหมู่เรียบร้อยแล้ว');
+  };
+
+  const activeMemberAge = getMemberAge(activeMember);
+  const activeYearsLeft =
+    activeMemberAge !== null && activeMember.targetAge !== null
+      ? Math.max(0, activeMember.targetAge - activeMemberAge)
+      : null;
+
+  return (
+    <div className="min-h-screen text-slate-800 antialiased pb-20">
+      {/* Top Navigation & Global Controls */}
+      <header className="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between py-3 gap-3">
+            {/* Brand Title */}
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center text-white shadow-md">
+                  <i className="fa-solid fa-scale-balanced text-lg" />
+                </div>
+                <div>
+                  <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+                    Family Wealth &amp; Financial Planner
+                  </h1>
+                  <p className="text-xs text-slate-500">
+                    สินทรัพย์ • หนี้สิน • รายได้ • ค่าใช้จ่ายจริง &amp; ประมาณการอนาคต
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Global Action Controls */}
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Exchange Rate Pill */}
+              <div className="flex items-center gap-1.5 bg-slate-100 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
+                <span className="text-slate-500 font-medium">
+                  <i className="fa-solid fa-globe text-blue-500 mr-1" />
+                  USD/THB:
+                </span>
+                <input
+                  type="number"
+                  step="0.05"
+                  value={usdRateInput}
+                  onChange={(e) => setUsdRateInput(e.target.value)}
+                  onBlur={(e) => handleExchangeRateCommit(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      handleExchangeRateCommit(usdRateInput);
+                    }
+                  }}
+                  aria-label="อัตราแลกเปลี่ยน USD/THB"
+                  className="w-16 bg-white border border-slate-300 rounded-lg px-1 py-0.5 text-center font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+                <span className="text-slate-500">฿</span>
+              </div>
+
+              {/* Refresh Market Prices */}
+              <button
+                type="button"
+                disabled={isRefreshingPrices}
+                onClick={handleRefreshLivePrices}
+                className="flex items-center gap-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 px-3 py-1.5 rounded-xl text-xs font-medium transition active:scale-95 cursor-pointer disabled:opacity-60"
+              >
+                <i className={`fa-solid fa-rotate ${isRefreshingPrices ? 'fa-spin' : ''}`} />
+                <span>
+                  {isRefreshingPrices ? 'กำลังดึงราคาตลาด...' : 'อัปเดตราคาหุ้น/กองทุน/คริปโต'}
+                </span>
+              </button>
+
+              {/* Family Birth Dates Settings */}
+              <button
+                type="button"
+                onClick={() => setAgeModalOpen(true)}
+                className="flex items-center gap-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-xl text-xs font-medium transition active:scale-95 cursor-pointer"
+              >
+                <i className="fa-solid fa-cake-candles text-amber-600" />
+                <span>ตั้งค่าวันเกิดสมาชิก</span>
+              </button>
+
+              {/* Google Sheets Sync Status Pill */}
+              <button
+                type="button"
+                onClick={() => setSyncModalOpen(true)}
+                title="สถานะการบันทึกอัตโนมัติลง Google Sheets"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium border transition active:scale-95 cursor-pointer ${
+                  syncStatus === 'saved_sheets'
+                    ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border-emerald-200'
+                    : syncStatus === 'saving_sheets' || syncStatus === 'loading'
+                      ? 'bg-blue-50 hover:bg-blue-100 text-blue-700 border-blue-200'
+                      : syncStatus === 'error'
+                        ? 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                        : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-300'
+                }`}
+              >
+                <i
+                  className={`fa-solid ${
+                    syncStatus === 'saved_sheets'
+                      ? 'fa-table text-emerald-600'
+                      : syncStatus === 'saving_sheets' || syncStatus === 'loading'
+                        ? 'fa-spinner fa-spin text-blue-600'
+                        : syncStatus === 'error'
+                          ? 'fa-triangle-exclamation text-rose-600'
+                          : 'fa-table text-emerald-600'
+                  }`}
+                />
+                <span>
+                  {syncStatus === 'saved_sheets'
+                    ? 'Google Sheets: บันทึกแล้ว'
+                    : syncStatus === 'saving_sheets'
+                      ? 'กำลังบันทึก Sheets...'
+                      : syncStatus === 'loading'
+                        ? 'กำลังโหลดข้อมูล...'
+                        : syncStatus === 'error'
+                          ? 'ซิงค์ Sheets ผิดพลาด'
+                          : 'เชื่อม Google Sheets'}
+                </span>
+              </button>
+
+              {/* Manage Categories */}
+              <button
+                type="button"
+                onClick={() => setCategoryModalOpen(true)}
+                className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1.5 rounded-xl text-xs font-medium transition active:scale-95 cursor-pointer"
+              >
+                <i className="fa-solid fa-sliders text-slate-500" />
+                <span>เพิ่ม-ลดหมวดหมู่</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Family Member Selector Pills */}
+          <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-2.5 border-t border-slate-100">
+            {familyMembers.map((m) => {
+              const isActive = m.id === activeMemberId;
+              const memberAge = getMemberAge(m);
+              return (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setActiveMemberId(m.id)}
+                  className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-600/20'
+                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                  }`}
+                >
+                  <i className={`fa-solid ${m.icon} text-xs`} />
+                  <span>{m.name}</span>
+                  <span
+                    className={`text-[11px] px-1.5 py-0.5 rounded-md ${
+                      isActive ? 'bg-blue-500 text-white' : 'bg-white text-slate-500'
+                    }`}
+                  >
+                    {m.role}
+                    {memberAge !== null ? ` • ${memberAge} ปี` : ''}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </header>
+
+      {/* Toast Container */}
+      <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className={`flex items-center gap-2 px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-medium text-white transition-all ${
+              t.isError ? 'bg-rose-600' : 'bg-slate-900'
+            }`}
+          >
+            <i
+              className={`fa-solid ${
+                t.isError ? 'fa-circle-exclamation' : 'fa-circle-check text-emerald-400'
+              }`}
+            />
+            <span>{t.message}</span>
+          </div>
+        ))}
+      </div>
+
+      {/* Main Dashboard Container */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-6 space-y-6">
+        {/* Active Member Context Banner */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 rounded-2xl border border-slate-200 shadow-sm">
+          <div className="flex items-center gap-3.5">
+            <div
+              className={`w-12 h-12 rounded-2xl flex items-center justify-center text-white text-xl font-bold shadow-sm shrink-0 ${activeMember.color}`}
+            >
+              <i className={`fa-solid ${activeMember.icon}`} />
+            </div>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-bold text-slate-900">
+                  {activeMemberId === 'ALL'
+                    ? 'ภาพรวมการเงินทั้งครอบครัว'
+                    : `ข้อมูลการเงินของ: ${activeMember.name}`}
+                </h2>
+                <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-blue-100 text-blue-700">
+                  {activeMember.role}
+                </span>
+                {activeMemberAge !== null && activeMember.targetAge !== null && (
+                  <span className="text-xs font-medium px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">
+                    {activeMember.birthDate ? `เกิด ${activeMember.birthDate} • ` : ''}อายุ{' '}
+                    {activeMemberAge} ปี (ประมาณการถึง {activeMember.targetAge} ปี • เหลือ{' '}
+                    {activeYearsLeft} ปี)
+                  </span>
+                )}
+              </div>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+                {activeMemberId === 'ALL'
+                  ? 'สรุปฐานะทางการเงิน กระแสเงินสด และประมาณการค่าใช้จ่ายระยะยาวของ สรายุทธ, มัลลิกา, ภาคิน, ภณธร และ ลลิษา'
+                  : `แสดงรายการสินทรัพย์ หนี้สิน รายได้ต่อปี ค่าใช้จ่ายจริง และประมาณการค่าใช้จ่ายในอนาคตของ${activeMember.name}`}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3 border-t sm:border-t-0 pt-2.5 sm:pt-0 border-slate-100">
+            <div className="text-left sm:text-right">
+              <span className="text-[11px] text-slate-400 block">อัปเดตราคาตลาดล่าสุด</span>
+              <span className="text-xs font-medium text-slate-600">{lastUpdatedText}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* TOP LEVEL SUMMARY: Net Worth & Annual Cashflow + 4 Pillars */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Left 5 Cols: Net Worth & Net Annual Cashflow */}
+          <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-4">
+            {/* Net Worth Card */}
+            <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-indigo-950 text-white p-5 rounded-2xl shadow-md relative overflow-hidden">
+              <div className="relative z-10">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-medium text-slate-300 uppercase tracking-wider">
+                    ความมั่งคั่งสุทธิ (Net Worth)
+                  </span>
+                  <span className="text-[11px] bg-white/10 px-2 py-0.5 rounded-md text-slate-200">
+                    สินทรัพย์ − หนี้สิน
+                  </span>
+                </div>
+                <h3 className="text-2xl sm:text-3xl font-bold mt-1.5 tracking-tight">
+                  {formatTHB(summaryStats.netWorth)}
+                </h3>
+                <p className="text-xs text-emerald-400 mt-2 font-medium">
+                  อัตราส่วนหนี้สินต่อสินทรัพย์ (D/A): {summaryStats.debtToAssetRatio}%
+                </p>
+              </div>
+              <i className="fa-solid fa-landmark absolute -right-3 -bottom-3 text-7xl text-white/5" />
+            </div>
+
+            {/* Net Annual Cashflow Card */}
+            <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                  กระแสเงินสดสุทธิต่อปี (Net Cashflow)
+                </span>
+                <span className="text-[11px] bg-slate-100 px-2 py-0.5 rounded-md text-slate-600">
+                  รายได้ − ค่าใช้จ่ายจริง
+                </span>
+              </div>
+              <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                <h3
+                  className={`text-2xl font-bold ${
+                    summaryStats.netCashflow >= 0 ? 'text-emerald-700' : 'text-rose-600'
+                  }`}
+                >
+                  {formatTHB(summaryStats.netCashflow)}
+                </h3>
+                <span
+                  className={`text-xs font-semibold px-2 py-0.5 rounded-md ${
+                    summaryStats.netCashflow >= 0
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-rose-50 text-rose-700'
+                  }`}
+                >
+                  {summaryStats.netCashflow >= 0
+                    ? `คงเหลือ ${summaryStats.savingsRate}% ของรายได้`
+                    : 'รายจ่ายสูงกว่ารายได้'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-400 mt-1.5">
+                เงินคงเหลือต่อปีสำหรับนำไปลงทุนเพิ่มหรือชำระหนี้
+              </p>
+            </div>
+          </div>
+
+          {/* Right 7 Cols: 4 Main Financial Pillars Cards */}
+          <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {/* Pillar 1: Assets */}
+            <div
+              onClick={() => setActiveModuleTab('assets')}
+              className="cursor-pointer bg-white hover:border-blue-400 p-4 rounded-2xl border border-slate-200 shadow-sm transition group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-blue-600 bg-blue-50 px-2.5 py-1 rounded-lg">
+                  1. สินทรัพย์รวม (Assets)
+                </span>
+                <i className="fa-solid fa-arrow-up-right-from-square text-xs text-slate-300 group-hover:text-blue-500" />
+              </div>
+              <h4 className="text-xl sm:text-2xl font-bold text-slate-900 mt-2.5">
+                {formatTHB(summaryStats.totalAssets)}
+              </h4>
+              <p className="text-xs text-slate-500 mt-1">
+                ลงทุน {summaryStats.marketPct}% • ประกันภัย {summaryStats.insPct}% (
+                {summaryStats.assetCount} รายการ)
+              </p>
+            </div>
+
+            {/* Pillar 2: Liabilities */}
+            <div
+              onClick={() => setActiveModuleTab('liabilities')}
+              className="cursor-pointer bg-white hover:border-rose-400 p-4 rounded-2xl border border-slate-200 shadow-sm transition group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-rose-600 bg-rose-50 px-2.5 py-1 rounded-lg">
+                  2. หนี้สินรวม (Liabilities)
+                </span>
+                <i className="fa-solid fa-arrow-up-right-from-square text-xs text-slate-300 group-hover:text-rose-500" />
+              </div>
+              <h4 className="text-xl sm:text-2xl font-bold text-rose-600 mt-2.5">
+                {formatTHB(summaryStats.totalDebts)}
+              </h4>
+              <p className="text-xs text-slate-500 mt-1">
+                จำนวน {summaryStats.debtCount} รายการภาระหนี้
+              </p>
+            </div>
+
+            {/* Pillar 3: Annual Income */}
+            <div
+              onClick={() => setActiveModuleTab('income')}
+              className="cursor-pointer bg-white hover:border-emerald-400 p-4 rounded-2xl border border-slate-200 shadow-sm transition group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg">
+                  3. รายได้ต่อปี (Annual Income)
+                </span>
+                <i className="fa-solid fa-arrow-up-right-from-square text-xs text-slate-300 group-hover:text-emerald-500" />
+              </div>
+              <h4 className="text-xl sm:text-2xl font-bold text-emerald-700 mt-2.5">
+                {formatTHB(summaryStats.totalIncome)}
+              </h4>
+              <p className="text-xs text-slate-500 mt-1">
+                เฉลี่ยเดือนละ {formatTHB(summaryStats.totalIncome / 12)}
+              </p>
+            </div>
+
+            {/* Pillar 4: Actual & Projected Expenses */}
+            <div
+              onClick={() => setActiveModuleTab('expenses')}
+              className="cursor-pointer bg-white hover:border-amber-400 p-4 rounded-2xl border border-slate-200 shadow-sm transition group"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg">
+                  4. ค่าใช้จ่ายจริง &amp; ประมาณการ
+                </span>
+                <i className="fa-solid fa-arrow-up-right-from-square text-xs text-slate-300 group-hover:text-amber-500" />
+              </div>
+              <div className="mt-2">
+                <div className="flex items-baseline justify-between">
+                  <span className="text-xs text-slate-500">จ่ายจริง/ปี:</span>
+                  <span className="text-base font-bold text-slate-900">
+                    {formatTHB(summaryStats.totalActualExp)}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between mt-0.5">
+                  <span className="text-xs text-slate-500">ประมาณการอนาคต:</span>
+                  <span className="text-base font-bold text-amber-600">
+                    {formatTHB(summaryStats.totalProjectedExp)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* 4 MAIN MODULE NAVIGATION TABS */}
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+          <div className="grid grid-cols-2 sm:grid-cols-4 border-b border-slate-200 bg-slate-50/70">
+            {MODULE_TABS.map((tab) => {
+              const isActive = activeModuleTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveModuleTab(tab.id)}
+                  className={`py-3.5 px-4 text-xs sm:text-sm flex items-center justify-center gap-2 border-b-2 transition cursor-pointer ${
+                    isActive
+                      ? 'font-bold border-blue-600 text-blue-600 bg-white'
+                      : 'font-medium border-transparent text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <i className={`fa-solid ${tab.icon}`} />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeModuleTab === 'assets' && (
+            <AssetsTab
+              activeMemberId={activeMemberId}
+              familyMembers={familyMembers}
+              assets={assets}
+              assetCategories={assetCategories}
+              usdToThbRate={usdToThbRate}
+              priceFlashKey={priceFlashKey}
+              onAddAsset={() => {
+                setEditingAsset(null);
+                setAssetModalOpen(true);
+              }}
+              onEditAsset={(asset) => {
+                setEditingAsset(asset);
+                setAssetModalOpen(true);
+              }}
+              onDeleteAsset={handleDeleteAsset}
+            />
+          )}
+
+          {activeModuleTab === 'liabilities' && (
+            <LiabilitiesTab
+              activeMemberId={activeMemberId}
+              familyMembers={familyMembers}
+              debts={debts}
+              debtCategories={debtCategories}
+              onAddDebt={() => {
+                setEditingDebt(null);
+                setDebtModalOpen(true);
+              }}
+              onEditDebt={(debt) => {
+                setEditingDebt(debt);
+                setDebtModalOpen(true);
+              }}
+              onDeleteDebt={handleDeleteDebt}
+            />
+          )}
+
+          {activeModuleTab === 'income' && (
+            <IncomeTab
+              activeMemberId={activeMemberId}
+              familyMembers={familyMembers}
+              incomes={incomes}
+              incomeCategories={incomeCategories}
+              onAddIncome={() => {
+                setEditingIncome(null);
+                setIncomeModalOpen(true);
+              }}
+              onEditIncome={(inc) => {
+                setEditingIncome(inc);
+                setIncomeModalOpen(true);
+              }}
+              onDeleteIncome={handleDeleteIncome}
+            />
+          )}
+
+          {activeModuleTab === 'expenses' && (
+            <ExpensesProjectionTab
+              activeMemberId={activeMemberId}
+              familyMembers={familyMembers}
+              actualExpenses={actualExpenses}
+              actualExpenseCategories={actualExpenseCategories}
+              expenseProjections={expenseProjections}
+              onUpdateProjectionRate={handleUpdateProjectionRate}
+              onAddActualExpense={() => {
+                setEditingActualExp(null);
+                setActualExpModalOpen(true);
+              }}
+              onEditActualExpense={(exp) => {
+                setEditingActualExp(exp);
+                setActualExpModalOpen(true);
+              }}
+              onDeleteActualExpense={handleDeleteActualExpense}
+            />
+          )}
+        </div>
+      </main>
+
+      {/* MODALS */}
+      <AssetModal
+        isOpen={assetModalOpen}
+        editingAsset={editingAsset}
+        activeMemberId={activeMemberId}
+        familyMembers={familyMembers}
+        assetCategories={assetCategories}
+        usdToThbRate={usdToThbRate}
+        onClose={() => {
+          setAssetModalOpen(false);
+          setEditingAsset(null);
+        }}
+        onSave={handleSaveAsset}
+        onNotify={showToast}
+      />
+
+      <DebtModal
+        isOpen={debtModalOpen}
+        editingDebt={editingDebt}
+        activeMemberId={activeMemberId}
+        familyMembers={familyMembers}
+        debtCategories={debtCategories}
+        onClose={() => {
+          setDebtModalOpen(false);
+          setEditingDebt(null);
+        }}
+        onSave={handleSaveDebt}
+      />
+
+      <IncomeModal
+        isOpen={incomeModalOpen}
+        editingIncome={editingIncome}
+        activeMemberId={activeMemberId}
+        familyMembers={familyMembers}
+        incomeCategories={incomeCategories}
+        onClose={() => {
+          setIncomeModalOpen(false);
+          setEditingIncome(null);
+        }}
+        onSave={handleSaveIncome}
+      />
+
+      <ActualExpenseModal
+        isOpen={actualExpModalOpen}
+        editingExpense={editingActualExp}
+        activeMemberId={activeMemberId}
+        familyMembers={familyMembers}
+        actualExpenseCategories={actualExpenseCategories}
+        onClose={() => {
+          setActualExpModalOpen(false);
+          setEditingActualExp(null);
+        }}
+        onSave={handleSaveActualExpense}
+      />
+
+      <AgeSettingsModal
+        isOpen={ageModalOpen}
+        familyMembers={familyMembers}
+        onClose={() => setAgeModalOpen(false)}
+        onSaveBirthDates={handleSaveMemberBirthDates}
+      />
+
+      <CategoryManagerModal
+        isOpen={categoryModalOpen}
+        assetCategories={assetCategories}
+        debtCategories={debtCategories}
+        incomeCategories={incomeCategories}
+        actualExpenseCategories={actualExpenseCategories}
+        assets={assets}
+        debts={debts}
+        incomes={incomes}
+        actualExpenses={actualExpenses}
+        onClose={() => setCategoryModalOpen(false)}
+        onAddCategory={handleAddCategory}
+        onDeleteCategory={handleDeleteCategory}
+      />
+
+      <GoogleSheetsSyncModal
+        isOpen={syncModalOpen}
+        syncStatus={syncStatus}
+        sheetsMode={sheetsMode}
+        lastSyncedAt={lastSyncedAt}
+        syncError={syncError}
+        onClose={() => setSyncModalOpen(false)}
+        onSyncNow={() => persistSnapshotToGoogleSheets(currentSnapshot, true)}
+        onReloadFromSheets={handleReloadFromSheets}
+        onExportJson={handleExportJson}
+      />
+    </div>
+  );
+}
