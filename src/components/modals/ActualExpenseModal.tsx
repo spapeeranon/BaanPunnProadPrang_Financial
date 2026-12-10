@@ -30,7 +30,7 @@ export default function ActualExpenseModal({
 }: ActualExpenseModalProps) {
   const membersOnly = familyMembers.filter((m) => m.id !== 'ALL');
 
-  const [memberId, setMemberId] = useState<ConcreteMemberId>('sarayut');
+  const [memberId, setMemberId] = useState<ConcreteMemberId>('');
   const [categoryId, setCategoryId] = useState<string>('');
   const [name, setName] = useState<string>('');
   const [annualAmount, setAnnualAmount] = useState<string>('');
@@ -44,7 +44,7 @@ export default function ActualExpenseModal({
       setAnnualAmount(String(editingExpense.annualAmount));
     } else {
       const initMember = (
-        activeMemberId !== 'ALL' ? activeMemberId : membersOnly[0]?.id || 'sarayut'
+        activeMemberId !== 'ALL' ? activeMemberId : membersOnly[0]?.id || ''
       ) as ConcreteMemberId;
       setMemberId(initMember);
       setCategoryId(actualExpenseCategories[0]?.id || '');

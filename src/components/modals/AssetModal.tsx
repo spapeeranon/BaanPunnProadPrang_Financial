@@ -36,7 +36,7 @@ export default function AssetModal({
 }: AssetModalProps) {
   const membersOnly = familyMembers.filter((m) => m.id !== 'ALL');
   const defaultMemberId = (
-    activeMemberId !== 'ALL' ? activeMemberId : membersOnly[0]?.id || 'sarayut'
+    activeMemberId !== 'ALL' ? activeMemberId : membersOnly[0]?.id || ''
   ) as ConcreteMemberId;
   const defaultCat = assetCategories[0];
 
@@ -65,7 +65,7 @@ export default function AssetModal({
       setPriceSource(editingAsset.priceSource);
     } else {
       const initMember = (
-        activeMemberId !== 'ALL' ? activeMemberId : membersOnly[0]?.id || 'sarayut'
+        activeMemberId !== 'ALL' ? activeMemberId : membersOnly[0]?.id || ''
       ) as ConcreteMemberId;
       const firstCat = assetCategories[0];
       setMemberId(initMember);

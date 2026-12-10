@@ -5,6 +5,7 @@ import {
   DebtCategory,
   DebtItem,
   ExpenseProjectionsMap,
+  FamilyFinancialSnapshot,
   FamilyMember,
   IncomeItem,
   SimpleCategory,
@@ -205,3 +206,74 @@ export const INITIAL_EXPENSE_PROJECTIONS: ExpenseProjectionsMap = {
   ponthon: { annualEducation: 150000, annualInsurance: 32000, annualGeneral: 84000 },
   lalisa: { annualEducation: 140000, annualInsurance: 30000, annualGeneral: 72000 },
 };
+
+/**
+ * Creates a completely fresh, isolated financial snapshot for a newly created or
+ * non-legacy user: 1 family member named after their username and empty records.
+ */
+export function createEmptyUserSnapshot(username: string): FamilyFinancialSnapshot {
+  const cleanName = username.trim() || 'ผู้ใช้';
+  const safeSlug = cleanName.toLowerCase().replace(/[^a-z0-9_-]/g, '_') || 'user';
+  const ownerId = `owner_${safeSlug}`;
+
+  return {
+    familyMembers: [
+      {
+        id: 'ALL',
+        name: 'ภาพรวมทั้งครอบครัว',
+        role: 'ทั้งหมด 1 คน',
+        group: 'all',
+        birthDate: null,
+        age: null,
+        targetAge: null,
+        color: 'bg-slate-800',
+        icon: 'fa-users',
+      },
+      {
+        id: ownerId,
+        name: cleanName,
+        role: 'เจ้าของบัญชี',
+        group: 'parent',
+        birthDate: null,
+        age: 30,
+        targetAge: 60,
+        color: 'bg-blue-600',
+        icon: 'fa-user-tie',
+      },
+    ],
+    assetCategories: INITIAL_ASSET_CATEGORIES.map((c) => ({ ...c })),
+    debtCategories: INITIAL_DEBT_CATEGORIES.map((c) => ({ ...c })),
+    incomeCategories: INITIAL_INCOME_CATEGORIES.map((c) => ({ ...c })),
+    actualExpenseCategories: INITIAL_ACTUAL_EXPENSE_CATEGORIES.map((c) => ({ ...c })),
+    assets: [],
+    debts: [],
+    incomes: [],
+    actualExpenses: [],
+    expenseProjections: {
+      [ownerId]: { annualGeneral: 0 },
+    },
+    usdToThbRate: INITIAL_USD_TO_THB_RATE,
+  };
+}
+
+/**
+ * Returns the legacy 5-member initial snapshot (used only for seeding the
+ * legacy primary account when its sheet has not been initialized yet).
+ */
+export function createLegacyInitialSnapshot(): FamilyFinancialSnapshot {
+  return {
+    familyMembers: INITIAL_FAMILY_MEMBERS.map((m) => ({ ...m })),
+    assetCategories: INITIAL_ASSET_CATEGORIES.map((c) => ({ ...c })),
+    debtCategories: INITIAL_DEBT_CATEGORIES.map((c) => ({ ...c })),
+    incomeCategories: INITIAL_INCOME_CATEGORIES.map((c) => ({ ...c })),
+    actualExpenseCategories: INITIAL_ACTUAL_EXPENSE_CATEGORIES.map((c) => ({ ...c })),
+    assets: INITIAL_ASSETS.map((a) => ({ ...a })),
+    debts: INITIAL_DEBTS.map((d) => ({ ...d })),
+    incomes: INITIAL_INCOMES.map((i) => ({ ...i })),
+    actualExpenses: INITIAL_ACTUAL_EXPENSES.map((e) => ({ ...e })),
+    expenseProjections: Object.fromEntries(
+      Object.entries(INITIAL_EXPENSE_PROJECTIONS).map(([k, v]) => [k, { ...v }])
+    ),
+    usdToThbRate: INITIAL_USD_TO_THB_RATE,
+  };
+}

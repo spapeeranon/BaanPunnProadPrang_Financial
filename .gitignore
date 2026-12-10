@@ -34,6 +34,7 @@ yarn-error.log*
 
 # local deployment notes/secrets
 AppSript Detail.txt
+.data/
 
 # typescript
 *.tsbuildinfo

@@ -13,7 +13,8 @@ export async function middleware(req: NextRequest) {
 
   if (pathname === '/login') {
     if (session) {
-      return NextResponse.redirect(new URL('/', req.url));
+      const target = session.role === 'admin' ? '/admin' : '/';
+      return NextResponse.redirect(new URL(target, req.url));
     }
     return NextResponse.next();
   }
@@ -27,6 +28,21 @@ export async function middleware(req: NextRequest) {
       loginUrl.searchParams.set('from', `${pathname}${search}`);
     }
     return NextResponse.redirect(loginUrl);
+  }
+
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    if (session.role !== 'admin') {
+      return NextResponse.redirect(new URL('/', req.url));
+    }
+  }
+
+  if (pathname.startsWith('/api/admin/')) {
+    if (session.role !== 'admin') {
+      return NextResponse.json(
+        { ok: false, error: 'Forbidden: Admin only' },
+        { status: 403 }
+      );
+    }
   }
 
   return NextResponse.next();

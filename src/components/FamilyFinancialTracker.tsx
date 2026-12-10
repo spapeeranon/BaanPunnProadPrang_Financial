@@ -2,16 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  createEmptyUserSnapshot,
   INITIAL_ACTUAL_EXPENSE_CATEGORIES,
-  INITIAL_ACTUAL_EXPENSES,
   INITIAL_ASSET_CATEGORIES,
-  INITIAL_ASSETS,
   INITIAL_DEBT_CATEGORIES,
-  INITIAL_DEBTS,
-  INITIAL_EXPENSE_PROJECTIONS,
-  INITIAL_FAMILY_MEMBERS,
   INITIAL_INCOME_CATEGORIES,
-  INITIAL_INCOMES,
   INITIAL_USD_TO_THB_RATE,
 } from '@/data/familyInitialData';
 import {
@@ -49,10 +44,12 @@ import DebtModal from '@/components/modals/DebtModal';
 import IncomeModal from '@/components/modals/IncomeModal';
 import ActualExpenseModal from '@/components/modals/ActualExpenseModal';
 import AgeSettingsModal from '@/components/modals/AgeSettingsModal';
+import MemberManagerModal from '@/components/modals/MemberManagerModal';
 import CategoryManagerModal from '@/components/modals/CategoryManagerModal';
 import GoogleSheetsSyncModal, { SyncStatus } from '@/components/modals/GoogleSheetsSyncModal';
 
-const LOCAL_STORAGE_KEY = 'family_financial_tracker_snapshot_v1';
+const getUserStorageKey = (username: string) =>
+  `family_financial_tracker_snapshot_v2_${username.trim().toLowerCase()}`;
 
 const MODULE_TABS: { id: ModuleTab; label: string; icon: string }[] = [
   { id: 'assets', label: '1. สินทรัพย์ (Assets)', icon: 'fa-chart-pie' },
@@ -62,8 +59,8 @@ const MODULE_TABS: { id: ModuleTab; label: string; icon: string }[] = [
 ];
 
 export default function FamilyFinancialTracker() {
-  // Core Financial State (initialized from src/data/familyInitialData.ts)
-  const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>(INITIAL_FAMILY_MEMBERS);
+  // Core Financial State (hydrated strictly per logged-in user)
+  const [familyMembers, setFamilyMembers] = useState<FamilyMember[]>([]);
   const [assetCategories, setAssetCategories] = useState<AssetCategory[]>(INITIAL_ASSET_CATEGORIES);
   const [debtCategories, setDebtCategories] = useState<DebtCategory[]>(INITIAL_DEBT_CATEGORIES);
   const [incomeCategories, setIncomeCategories] = useState<SimpleCategory[]>(INITIAL_INCOME_CATEGORIES);
@@ -71,13 +68,12 @@ export default function FamilyFinancialTracker() {
     INITIAL_ACTUAL_EXPENSE_CATEGORIES
   );
 
-  const [assets, setAssets] = useState<AssetItem[]>(INITIAL_ASSETS);
-  const [debts, setDebts] = useState<DebtItem[]>(INITIAL_DEBTS);
-  const [incomes, setIncomes] = useState<IncomeItem[]>(INITIAL_INCOMES);
-  const [actualExpenses, setActualExpenses] = useState<ActualExpenseItem[]>(INITIAL_ACTUAL_EXPENSES);
-  const [expenseProjections, setExpenseProjections] = useState<ExpenseProjectionsMap>(
-    INITIAL_EXPENSE_PROJECTIONS
-  );
+  const [assets, setAssets] = useState<AssetItem[]>([]);
+  const [debts, setDebts] = useState<DebtItem[]>([]);
+  const [incomes, setIncomes] = useState<IncomeItem[]>([]);
+  const [actualExpenses, setActualExpenses] = useState<ActualExpenseItem[]>([]);
+  const [expenseProjections, setExpenseProjections] = useState<ExpenseProjectionsMap>({});
+  const [isInitializing, setIsInitializing] = useState<boolean>(true);
 
   // Navigation & Global Control State
   const [activeMemberId, setActiveMemberId] = useState<MemberId>('ALL');
@@ -105,9 +101,14 @@ export default function FamilyFinancialTracker() {
   const [editingActualExp, setEditingActualExp] = useState<ActualExpenseItem | null>(null);
 
   const [ageModalOpen, setAgeModalOpen] = useState<boolean>(false);
+  const [memberModalOpen, setMemberModalOpen] = useState<boolean>(false);
   const [categoryModalOpen, setCategoryModalOpen] = useState<boolean>(false);
   const [syncModalOpen, setSyncModalOpen] = useState<boolean>(false);
   const [isLoggingOut, setIsLoggingOut] = useState<boolean>(false);
+  const [currentUser, setCurrentUser] = useState<{
+    username: string;
+    role: 'admin' | 'member';
+  } | null>(null);
 
   const handleLogout = async () => {
     setIsLoggingOut(true);
@@ -157,70 +158,80 @@ export default function FamilyFinancialTracker() {
     ]
   );
 
-  const applySnapshot = useCallback((snap: FamilyFinancialSnapshot) => {
-    const normalized: FamilyFinancialSnapshot = {
-      familyMembers:
+  const applySnapshot = useCallback(
+    (snap: FamilyFinancialSnapshot, ownerUsername?: string) => {
+      const fallbackSnapshot = createEmptyUserSnapshot(ownerUsername || 'ผู้ใช้');
+      const rawMembers =
         Array.isArray(snap.familyMembers) && snap.familyMembers.length > 0
-          ? snap.familyMembers.map((m) => {
-              const fallback = INITIAL_FAMILY_MEMBERS.find((im) => im.id === m.id);
-              const birthDate =
-                m.id === 'ALL' ? null : m.birthDate ?? fallback?.birthDate ?? null;
-              const computedAge =
-                m.id === 'ALL'
-                  ? null
-                  : birthDate
-                    ? calculateAgeFromBirthDate(birthDate) ?? m.age
-                    : m.age;
-              return {
-                ...m,
-                birthDate,
-                age: computedAge,
-              };
-            })
-          : INITIAL_FAMILY_MEMBERS,
-      assetCategories:
-        Array.isArray(snap.assetCategories) && snap.assetCategories.length > 0
-          ? snap.assetCategories
-          : INITIAL_ASSET_CATEGORIES,
-      debtCategories:
-        Array.isArray(snap.debtCategories) && snap.debtCategories.length > 0
-          ? snap.debtCategories
-          : INITIAL_DEBT_CATEGORIES,
-      incomeCategories:
-        Array.isArray(snap.incomeCategories) && snap.incomeCategories.length > 0
-          ? snap.incomeCategories
-          : INITIAL_INCOME_CATEGORIES,
-      actualExpenseCategories:
-        Array.isArray(snap.actualExpenseCategories) && snap.actualExpenseCategories.length > 0
-          ? snap.actualExpenseCategories
-          : INITIAL_ACTUAL_EXPENSE_CATEGORIES,
-      assets: Array.isArray(snap.assets) ? snap.assets : INITIAL_ASSETS,
-      debts: Array.isArray(snap.debts) ? snap.debts : INITIAL_DEBTS,
-      incomes: Array.isArray(snap.incomes) ? snap.incomes : INITIAL_INCOMES,
-      actualExpenses: Array.isArray(snap.actualExpenses)
-        ? snap.actualExpenses
-        : INITIAL_ACTUAL_EXPENSES,
-      expenseProjections: snap.expenseProjections || INITIAL_EXPENSE_PROJECTIONS,
-      usdToThbRate:
-        typeof snap.usdToThbRate === 'number' && snap.usdToThbRate > 0
-          ? snap.usdToThbRate
-          : INITIAL_USD_TO_THB_RATE,
-    };
+          ? snap.familyMembers
+          : fallbackSnapshot.familyMembers;
 
-    lastPersistedJsonRef.current = JSON.stringify(normalized);
-    setFamilyMembers(normalized.familyMembers);
-    setAssetCategories(normalized.assetCategories);
-    setDebtCategories(normalized.debtCategories);
-    setIncomeCategories(normalized.incomeCategories);
-    setActualExpenseCategories(normalized.actualExpenseCategories);
-    setAssets(normalized.assets);
-    setDebts(normalized.debts);
-    setIncomes(normalized.incomes);
-    setActualExpenses(normalized.actualExpenses);
-    setExpenseProjections(normalized.expenseProjections);
-    setUsdToThbRate(normalized.usdToThbRate);
-    setUsdRateInput(normalized.usdToThbRate.toFixed(2));
-  }, []);
+      const concreteCount = rawMembers.filter((m) => m.id !== 'ALL').length;
+      const normalizedMembers = rawMembers.map((m) => {
+        if (m.id === 'ALL') {
+          return {
+            ...m,
+            role: `ทั้งหมด ${concreteCount} คน`,
+            birthDate: null,
+            age: null,
+          };
+        }
+        const birthDate = m.birthDate ?? null;
+        const computedAge = birthDate
+          ? calculateAgeFromBirthDate(birthDate) ?? m.age
+          : m.age;
+        return {
+          ...m,
+          birthDate,
+          age: computedAge,
+        };
+      });
+
+      const normalized: FamilyFinancialSnapshot = {
+        familyMembers: normalizedMembers,
+        assetCategories:
+          Array.isArray(snap.assetCategories) && snap.assetCategories.length > 0
+            ? snap.assetCategories
+            : INITIAL_ASSET_CATEGORIES,
+        debtCategories:
+          Array.isArray(snap.debtCategories) && snap.debtCategories.length > 0
+            ? snap.debtCategories
+            : INITIAL_DEBT_CATEGORIES,
+        incomeCategories:
+          Array.isArray(snap.incomeCategories) && snap.incomeCategories.length > 0
+            ? snap.incomeCategories
+            : INITIAL_INCOME_CATEGORIES,
+        actualExpenseCategories:
+          Array.isArray(snap.actualExpenseCategories) && snap.actualExpenseCategories.length > 0
+            ? snap.actualExpenseCategories
+            : INITIAL_ACTUAL_EXPENSE_CATEGORIES,
+        assets: Array.isArray(snap.assets) ? snap.assets : [],
+        debts: Array.isArray(snap.debts) ? snap.debts : [],
+        incomes: Array.isArray(snap.incomes) ? snap.incomes : [],
+        actualExpenses: Array.isArray(snap.actualExpenses) ? snap.actualExpenses : [],
+        expenseProjections: snap.expenseProjections || {},
+        usdToThbRate:
+          typeof snap.usdToThbRate === 'number' && snap.usdToThbRate > 0
+            ? snap.usdToThbRate
+            : INITIAL_USD_TO_THB_RATE,
+      };
+
+      lastPersistedJsonRef.current = JSON.stringify(normalized);
+      setFamilyMembers(normalized.familyMembers);
+      setAssetCategories(normalized.assetCategories);
+      setDebtCategories(normalized.debtCategories);
+      setIncomeCategories(normalized.incomeCategories);
+      setActualExpenseCategories(normalized.actualExpenseCategories);
+      setAssets(normalized.assets);
+      setDebts(normalized.debts);
+      setIncomes(normalized.incomes);
+      setActualExpenses(normalized.actualExpenses);
+      setExpenseProjections(normalized.expenseProjections);
+      setUsdToThbRate(normalized.usdToThbRate);
+      setUsdRateInput(normalized.usdToThbRate.toFixed(2));
+    },
+    []
+  );
 
   const updateTimestamp = useCallback(() => {
     const now = new Date();
@@ -268,82 +279,120 @@ export default function FamilyFinancialTracker() {
     [showToast]
   );
 
-  // Initial Load: localStorage (instant) -> Google Sheets (source of truth if configured)
+  // Initial Load: authenticate session & hydrate strictly for the logged-in user
   useEffect(() => {
     let cancelled = false;
 
     async function hydrateData() {
-      let localSnap: FamilyFinancialSnapshot | null = null;
-      try {
-        const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw) as FamilyFinancialSnapshot;
-          if (parsed && Array.isArray(parsed.familyMembers)) {
-            localSnap = parsed;
-            applySnapshot(parsed);
-            if (parsed.updatedAt) setLastSyncedAt(parsed.updatedAt);
-          }
-        }
-      } catch {
-        // Ignore corrupted localStorage
-      }
-
       try {
         const res = await fetch('/api/family-data', { cache: 'no-store' });
+        if (res.status === 401) {
+          window.location.href = '/login';
+          return;
+        }
+
         const data = await res.json();
         if (cancelled) return;
+
+        const username = typeof data?.username === 'string' ? data.username : '';
+        const role = data?.role === 'admin' ? 'admin' : 'member';
+        if (username) {
+          setCurrentUser({ username, role });
+        }
 
         const mode: GoogleSheetsMode = data?.mode || 'unconfigured';
         setSheetsMode(mode);
 
-        if (!data?.configured) {
-          setSyncStatus('local_only');
+        let userLocalSnap: FamilyFinancialSnapshot | null = null;
+        if (username) {
+          try {
+            const raw = window.localStorage.getItem(getUserStorageKey(username));
+            if (raw) {
+              const parsed = JSON.parse(raw) as FamilyFinancialSnapshot;
+              if (parsed && Array.isArray(parsed.familyMembers) && parsed.familyMembers.length > 0) {
+                userLocalSnap = parsed;
+              }
+            }
+          } catch {
+            // Ignore corrupted localStorage
+          }
+        }
+
+        if (!res.ok) {
+          const fallbackSnap = userLocalSnap ?? createEmptyUserSnapshot(username || 'ผู้ใช้');
+          applySnapshot(fallbackSnap, username);
+          setActiveMemberId('ALL');
+          setSyncStatus('error');
+          setSyncError(data?.error || 'ไม่สามารถเชื่อมต่อ Google Sheets ได้');
+          setIsInitializing(false);
           isHydratedRef.current = true;
           return;
         }
 
-        if (!res.ok) {
-          setSyncStatus('error');
-          setSyncError(data?.error || 'ไม่สามารถเชื่อมต่อ Google Sheets ได้');
+        if (!data?.configured) {
+          const chosenSnap =
+            data?.hasData && data?.snapshot
+              ? (data.snapshot as FamilyFinancialSnapshot)
+              : userLocalSnap ?? (data?.snapshot as FamilyFinancialSnapshot) ?? createEmptyUserSnapshot(username);
+          applySnapshot(chosenSnap, username);
+          if (username) {
+            try {
+              window.localStorage.setItem(getUserStorageKey(username), JSON.stringify(chosenSnap));
+            } catch {
+              // Ignore quota errors
+            }
+          }
+          setLastSyncedAt(chosenSnap.updatedAt || null);
+          setActiveMemberId('ALL');
+          setSyncStatus('local_only');
+          setIsInitializing(false);
           isHydratedRef.current = true;
           return;
         }
 
         if (data.hasData && data.snapshot) {
-          applySnapshot(data.snapshot);
-          try {
-            window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data.snapshot));
-          } catch {
-            // Ignore quota errors
+          applySnapshot(data.snapshot, username);
+          if (username) {
+            try {
+              window.localStorage.setItem(getUserStorageKey(username), JSON.stringify(data.snapshot));
+            } catch {
+              // Ignore quota errors
+            }
           }
           setLastSyncedAt(data.snapshot.updatedAt || new Date().toISOString());
+          setActiveMemberId('ALL');
           setSyncStatus('saved_sheets');
+          setIsInitializing(false);
           isHydratedRef.current = true;
         } else {
-          // Connected to a brand-new empty Google Sheet -> seed it automatically!
+          // Fresh account or empty sheet -> apply user's fresh snapshot and save it
+          const seedSnapshot: FamilyFinancialSnapshot =
+            userLocalSnap ??
+            (data.snapshot as FamilyFinancialSnapshot) ??
+            createEmptyUserSnapshot(username);
+          applySnapshot(seedSnapshot, username);
+          if (username) {
+            try {
+              window.localStorage.setItem(getUserStorageKey(username), JSON.stringify(seedSnapshot));
+            } catch {
+              // Ignore quota errors
+            }
+          }
+          setActiveMemberId('ALL');
+          setIsInitializing(false);
           isHydratedRef.current = true;
-          const seedSnapshot: FamilyFinancialSnapshot = localSnap ?? {
-            familyMembers: INITIAL_FAMILY_MEMBERS,
-            assetCategories: INITIAL_ASSET_CATEGORIES,
-            debtCategories: INITIAL_DEBT_CATEGORIES,
-            incomeCategories: INITIAL_INCOME_CATEGORIES,
-            actualExpenseCategories: INITIAL_ACTUAL_EXPENSE_CATEGORIES,
-            assets: INITIAL_ASSETS,
-            debts: INITIAL_DEBTS,
-            incomes: INITIAL_INCOMES,
-            actualExpenses: INITIAL_ACTUAL_EXPENSES,
-            expenseProjections: INITIAL_EXPENSE_PROJECTIONS,
-            usdToThbRate: INITIAL_USD_TO_THB_RATE,
-          };
           await persistSnapshotToGoogleSheets(seedSnapshot, false);
           if (!cancelled) {
-            showToast('เชื่อมต่อ Google Sheets และสร้างตารางเริ่มต้น 8 ชีตอัตโนมัติแล้ว');
+            showToast(`สร้างพื้นที่ข้อมูลใหม่สำหรับ "${username}" เรียบร้อยแล้ว`);
           }
         }
       } catch (err) {
         if (cancelled) return;
+        applySnapshot(createEmptyUserSnapshot('ผู้ใช้'));
+        setActiveMemberId('ALL');
         setSyncStatus('local_only');
         setSyncError(err instanceof Error ? err.message : null);
+        setIsInitializing(false);
         isHydratedRef.current = true;
       }
     }
@@ -354,9 +403,9 @@ export default function FamilyFinancialTracker() {
     };
   }, [applySnapshot, persistSnapshotToGoogleSheets, showToast]);
 
-  // Auto-save whenever any financial data changes
+  // Auto-save whenever any financial data changes (scoped to currentUser)
   useEffect(() => {
-    if (!isHydratedRef.current) return;
+    if (!isHydratedRef.current || !currentUser?.username) return;
 
     const serialized = JSON.stringify(currentSnapshot);
     if (serialized === lastPersistedJsonRef.current) {
@@ -370,19 +419,35 @@ export default function FamilyFinancialTracker() {
     };
 
     try {
-      window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(stamped));
+      window.localStorage.setItem(
+        getUserStorageKey(currentUser.username),
+        JSON.stringify(stamped)
+      );
     } catch {
       // Ignore storage quota issues
+    }
+
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
     }
 
     if (sheetsMode === 'unconfigured') {
       setLastSyncedAt(stamped.updatedAt ?? null);
       setSyncStatus('local_only');
-      return;
-    }
-
-    if (autoSaveTimerRef.current) {
-      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = setTimeout(() => {
+        fetch('/api/family-data', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ snapshot: stamped }),
+        }).catch(() => {
+          // Ignore transient local save error
+        });
+      }, 500);
+      return () => {
+        if (autoSaveTimerRef.current) {
+          clearTimeout(autoSaveTimerRef.current);
+        }
+      };
     }
 
     setSyncStatus('saving_sheets');
@@ -395,20 +460,33 @@ export default function FamilyFinancialTracker() {
         clearTimeout(autoSaveTimerRef.current);
       }
     };
-  }, [currentSnapshot, sheetsMode, persistSnapshotToGoogleSheets]);
+  }, [currentSnapshot, currentUser, sheetsMode, persistSnapshotToGoogleSheets]);
 
   const handleReloadFromSheets = async () => {
     setSyncStatus('loading');
     setSyncError(null);
     try {
       const res = await fetch('/api/family-data', { cache: 'no-store' });
+      if (res.status === 401) {
+        window.location.href = '/login';
+        return;
+      }
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data?.error || 'โหลดข้อมูลจาก Google Sheets ไม่สำเร็จ');
       }
+      const username =
+        typeof data?.username === 'string'
+          ? data.username
+          : currentUser?.username || '';
       if (data?.hasData && data.snapshot) {
-        applySnapshot(data.snapshot);
-        window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data.snapshot));
+        applySnapshot(data.snapshot, username);
+        if (username) {
+          window.localStorage.setItem(
+            getUserStorageKey(username),
+            JSON.stringify(data.snapshot)
+          );
+        }
         setLastSyncedAt(data.snapshot.updatedAt || new Date().toISOString());
         setSyncStatus('saved_sheets');
         showToast('โหลดข้อมูลล่าสุดจาก Google Sheets เรียบร้อยแล้ว');
@@ -726,6 +804,120 @@ export default function FamilyFinancialTracker() {
     showToast('อัปเดตวันเดือนปีเกิดสมาชิกและคำนวณประมาณการค่าใช้จ่ายใหม่แล้ว');
   };
 
+  // Family Member CRUD Handlers (Add / Edit / Delete)
+  const handleSaveMember = (
+    memberInput: Omit<FamilyMember, 'id' | 'age'> & { id?: ConcreteMemberId }
+  ) => {
+    const computedAge = calculateAgeFromBirthDate(memberInput.birthDate) ?? 0;
+
+    if (memberInput.id) {
+      const targetId = memberInput.id;
+      setFamilyMembers((prev) =>
+        prev.map((m) =>
+          m.id === targetId
+            ? {
+                ...m,
+                name: memberInput.name,
+                role: memberInput.role,
+                group: memberInput.group,
+                birthDate: memberInput.birthDate,
+                age: computedAge,
+                targetAge: memberInput.targetAge,
+                color: memberInput.color,
+                icon: memberInput.icon,
+              }
+            : m
+        )
+      );
+
+      setExpenseProjections((prev) => {
+        const existing = prev[targetId];
+        if (memberInput.group === 'parent') {
+          return {
+            ...prev,
+            [targetId]: { annualGeneral: existing?.annualGeneral ?? 0 },
+          };
+        }
+        return {
+          ...prev,
+          [targetId]: {
+            annualEducation: existing?.annualEducation ?? 0,
+            annualInsurance: existing?.annualInsurance ?? 0,
+            annualGeneral: existing?.annualGeneral ?? 0,
+          },
+        };
+      });
+
+      showToast(`อัปเดตข้อมูลสมาชิก "${memberInput.name}" เรียบร้อยแล้ว`);
+      return;
+    }
+
+    const newId: ConcreteMemberId = `mem_${Date.now()}`;
+    const newMember: FamilyMember = {
+      id: newId,
+      name: memberInput.name,
+      role: memberInput.role,
+      group: memberInput.group,
+      birthDate: memberInput.birthDate,
+      age: computedAge,
+      targetAge: memberInput.targetAge,
+      color: memberInput.color,
+      icon: memberInput.icon,
+    };
+
+    setFamilyMembers((prev) => {
+      const next = [...prev, newMember];
+      const concreteCount = next.filter((m) => m.id !== 'ALL').length;
+      return next.map((m) =>
+        m.id === 'ALL' ? { ...m, role: `ทั้งหมด ${concreteCount} คน` } : m
+      );
+    });
+
+    setExpenseProjections((prev) => ({
+      ...prev,
+      [newId]:
+        memberInput.group === 'parent'
+          ? { annualGeneral: 0 }
+          : { annualEducation: 0, annualInsurance: 0, annualGeneral: 0 },
+    }));
+
+    showToast(`เพิ่มสมาชิก "${memberInput.name}" เรียบร้อยแล้ว`);
+  };
+
+  const handleDeleteMember = (memberId: ConcreteMemberId) => {
+    const concreteMembers = familyMembers.filter((m) => m.id !== 'ALL');
+    if (concreteMembers.length <= 1) {
+      showToast('ต้องมีสมาชิกอย่างน้อย 1 คนในระบบ', true);
+      return;
+    }
+
+    const target = familyMembers.find((m) => m.id === memberId);
+
+    setFamilyMembers((prev) => {
+      const filtered = prev.filter((m) => m.id !== memberId);
+      const concreteCount = filtered.filter((m) => m.id !== 'ALL').length;
+      return filtered.map((m) =>
+        m.id === 'ALL' ? { ...m, role: `ทั้งหมด ${concreteCount} คน` } : m
+      );
+    });
+
+    setAssets((prev) => prev.filter((a) => a.memberId !== memberId));
+    setDebts((prev) => prev.filter((d) => d.memberId !== memberId));
+    setIncomes((prev) => prev.filter((i) => i.memberId !== memberId));
+    setActualExpenses((prev) => prev.filter((e) => e.memberId !== memberId));
+    setExpenseProjections((prev) => {
+      const next = { ...prev };
+      delete next[memberId];
+      return next;
+    });
+
+    if (activeMemberId === memberId) {
+      setActiveMemberId('ALL');
+    }
+
+    showToast(`ลบสมาชิก "${target?.name ?? memberId}" เรียบร้อยแล้ว`);
+  };
+
   // Universal Category Manager Handlers
   const handleAddCategory = (
     domain: ModuleTab,
@@ -787,9 +979,36 @@ export default function FamilyFinancialTracker() {
 
   const activeMemberAge = getMemberAge(activeMember);
   const activeYearsLeft =
-    activeMemberAge !== null && activeMember.targetAge !== null
+    activeMember && activeMemberAge !== null && activeMember.targetAge !== null
       ? Math.max(0, activeMember.targetAge - activeMemberAge)
       : null;
+
+  const concreteMemberNamesText = useMemo(
+    () =>
+      familyMembers
+        .filter((m) => m.id !== 'ALL')
+        .map((m) => m.name)
+        .join(', '),
+    [familyMembers]
+  );
+
+  if (isInitializing || !activeMember) {
+    return (
+      <div className="min-h-screen bg-[#f8fafc] flex items-center justify-center p-6">
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-sm px-8 py-10 text-center max-w-sm w-full">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-700 text-white flex items-center justify-center shadow-md mb-4">
+            <i className="fa-solid fa-spinner fa-spin text-xl" />
+          </div>
+          <h2 className="font-bold text-slate-900 text-base">
+            กำลังโหลดข้อมูลบัญชีของคุณ...
+          </h2>
+          <p className="text-xs text-slate-500 mt-1">
+            ระบบกำลังเตรียมข้อมูลครอบครัวและรายการทางการเงินเฉพาะบัญชีของคุณ
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen text-slate-800 antialiased pb-20">
@@ -804,9 +1023,17 @@ export default function FamilyFinancialTracker() {
                   <i className="fa-solid fa-scale-balanced text-lg" />
                 </div>
                 <div>
-                  <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
-                    Family Wealth &amp; Financial Planner
-                  </h1>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h1 className="text-base sm:text-lg font-bold text-slate-900 leading-tight">
+                      Family Wealth &amp; Financial Planner
+                    </h1>
+                    {currentUser && (
+                      <span className="text-[11px] bg-slate-100 text-slate-700 border border-slate-200 px-2 py-0.5 rounded-full font-medium inline-flex items-center gap-1">
+                        <i className="fa-solid fa-user text-[10px] text-blue-600" />
+                        {currentUser.username}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-slate-500">
                     สินทรัพย์ • หนี้สิน • รายได้ • ค่าใช้จ่ายจริง &amp; ประมาณการอนาคต
                   </p>
@@ -901,6 +1128,16 @@ export default function FamilyFinancialTracker() {
                 </span>
               </button>
 
+              {/* Manage Family Members */}
+              <button
+                type="button"
+                onClick={() => setMemberModalOpen(true)}
+                className="flex items-center gap-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-xl text-xs font-medium transition active:scale-95 cursor-pointer"
+              >
+                <i className="fa-solid fa-users-gear text-indigo-600" />
+                <span>จัดการสมาชิก</span>
+              </button>
+
               {/* Manage Categories */}
               <button
                 type="button"
@@ -910,6 +1147,20 @@ export default function FamilyFinancialTracker() {
                 <i className="fa-solid fa-sliders text-slate-500" />
                 <span>เพิ่ม-ลดหมวดหมู่</span>
               </button>
+
+              {/* Admin Console Button (Visible only to Admin role) */}
+              {currentUser?.role === 'admin' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.href = '/admin';
+                  }}
+                  className="flex items-center gap-1.5 bg-purple-50 hover:bg-purple-100 text-purple-700 border border-purple-200 px-3 py-1.5 rounded-xl text-xs font-semibold transition active:scale-95 cursor-pointer"
+                >
+                  <i className="fa-solid fa-user-shield text-purple-600" />
+                  <span>Admin (จัดการผู้ใช้)</span>
+                </button>
+              )}
 
               {/* Logout */}
               <button
@@ -953,6 +1204,14 @@ export default function FamilyFinancialTracker() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setMemberModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-dashed border-indigo-300 transition cursor-pointer shrink-0"
+            >
+              <i className="fa-solid fa-user-plus text-xs" />
+              <span>เพิ่ม/แก้ไขสมาชิก</span>
+            </button>
           </div>
         </div>
       </header>
@@ -1006,7 +1265,7 @@ export default function FamilyFinancialTracker() {
               </div>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
                 {activeMemberId === 'ALL'
-                  ? 'สรุปฐานะทางการเงิน กระแสเงินสด และประมาณการค่าใช้จ่ายระยะยาวของ สรายุทธ, มัลลิกา, ภาคิน, ภณธร และ ลลิษา'
+                  ? `สรุปฐานะทางการเงิน กระแสเงินสด และประมาณการค่าใช้จ่ายระยะยาวของ ${concreteMemberNamesText || 'สมาชิกในครอบครัว'}`
                   : `แสดงรายการสินทรัพย์ หนี้สิน รายได้ต่อปี ค่าใช้จ่ายจริง และประมาณการค่าใช้จ่ายในอนาคตของ${activeMember.name}`}
               </p>
             </div>
@@ -1190,6 +1449,14 @@ export default function FamilyFinancialTracker() {
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => setMemberModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold whitespace-nowrap bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-dashed border-indigo-300 transition cursor-pointer shrink-0"
+            >
+              <i className="fa-solid fa-user-plus text-xs" />
+              <span>เพิ่ม/แก้ไขสมาชิก</span>
+            </button>
           </div>
 
           {activeModuleTab === 'assets' && (
@@ -1330,6 +1597,18 @@ export default function FamilyFinancialTracker() {
         familyMembers={familyMembers}
         onClose={() => setAgeModalOpen(false)}
         onSaveBirthDates={handleSaveMemberBirthDates}
+      />
+
+      <MemberManagerModal
+        isOpen={memberModalOpen}
+        familyMembers={familyMembers}
+        assets={assets}
+        debts={debts}
+        incomes={incomes}
+        actualExpenses={actualExpenses}
+        onClose={() => setMemberModalOpen(false)}
+        onSaveMember={handleSaveMember}
+        onDeleteMember={handleDeleteMember}
       />
 
       <CategoryManagerModal

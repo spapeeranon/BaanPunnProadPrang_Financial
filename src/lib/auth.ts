@@ -1,21 +1,21 @@
+export type UserRole = 'admin' | 'member';
+
+export interface SessionPayload {
+  username: string;
+  role: UserRole;
+  exp: number;
+}
+
 export const SESSION_COOKIE_NAME = 'fft_session';
 export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-export function getAuthCredentials(): { username: string; password: string } {
-  return {
-    username: (process.env.AUTH_USERNAME || 'kunyut').trim(),
-    password: process.env.AUTH_PASSWORD || '9429',
-  };
-}
-
 function getSigningSecret(): string {
-  const { username, password } = getAuthCredentials();
-  const baseSecret =
-    process.env.AUTH_SECRET || 'fft-baan-punn-proad-prang-session-secret-v1';
-  return `${baseSecret}:${username}:${password}`;
+  return (
+    process.env.AUTH_SECRET || 'fft-baan-punn-proad-prang-session-secret-v2'
+  );
 }
 
 export function timingSafeEqual(a: string, b: string): boolean {
@@ -33,11 +33,77 @@ export function timingSafeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export function verifyCredentials(username: string, password: string): boolean {
-  const expected = getAuthCredentials();
-  const userMatch = timingSafeEqual(username.trim(), expected.username);
-  const passMatch = timingSafeEqual(password, expected.password);
-  return userMatch && passMatch;
+function bytesToHex(bytes: Uint8Array): string {
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    out += bytes[i].toString(16).padStart(2, '0');
+  }
+  return out;
+}
+
+function hexToBytes(hex: string): Uint8Array {
+  const clean = hex.trim();
+  if (clean.length % 2 !== 0) {
+    throw new Error('Invalid hex string');
+  }
+  const bytes = new Uint8Array(clean.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return bytes;
+}
+
+export function generateSaltHex(byteLength = 16): string {
+  const bytes = new Uint8Array(byteLength);
+  crypto.getRandomValues(bytes);
+  return bytesToHex(bytes);
+}
+
+export async function hashPassword(
+  password: string,
+  saltHex?: string
+): Promise<{ hash: string; salt: string }> {
+  const salt = saltHex || generateSaltHex(16);
+  const passwordBytes = new Uint8Array(encoder.encode(password));
+  const saltBytes = new Uint8Array(hexToBytes(salt));
+
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    passwordBytes,
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits']
+  );
+
+  const derived = await crypto.subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: saltBytes,
+      iterations: 100_000,
+      hash: 'SHA-256',
+    },
+    baseKey,
+    256
+  );
+
+  return {
+    hash: bytesToHex(new Uint8Array(derived)),
+    salt,
+  };
+}
+
+export async function verifyPasswordHash(
+  password: string,
+  saltHex: string,
+  expectedHashHex: string
+): Promise<boolean> {
+  if (!password || !saltHex || !expectedHashHex) return false;
+  try {
+    const { hash } = await hashPassword(password, saltHex);
+    return timingSafeEqual(hash, expectedHashHex);
+  } catch {
+    return false;
+  }
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -75,9 +141,13 @@ async function signHmac(message: string): Promise<string> {
   return bytesToBase64Url(new Uint8Array(signatureBuffer));
 }
 
-export async function createSessionToken(username: string): Promise<string> {
+export async function createSessionToken(
+  username: string,
+  role: UserRole
+): Promise<string> {
   const payload = {
     u: username,
+    r: role,
     exp: Date.now() + SESSION_MAX_AGE_SECONDS * 1000,
   };
   const payloadBytes = new Uint8Array(encoder.encode(JSON.stringify(payload)));
@@ -88,7 +158,7 @@ export async function createSessionToken(username: string): Promise<string> {
 
 export async function verifySessionToken(
   token: string | undefined | null
-): Promise<{ username: string; exp: number } | null> {
+): Promise<SessionPayload | null> {
   if (!token) return null;
 
   const parts = token.split('.');
@@ -104,17 +174,22 @@ export async function verifySessionToken(
     }
 
     const payloadJson = decoder.decode(base64UrlToBytes(payloadB64));
-    const parsed = JSON.parse(payloadJson) as { u?: unknown; exp?: unknown };
+    const parsed = JSON.parse(payloadJson) as {
+      u?: unknown;
+      r?: unknown;
+      exp?: unknown;
+    };
 
     if (
       typeof parsed?.u !== 'string' ||
+      (parsed?.r !== 'admin' && parsed?.r !== 'member') ||
       typeof parsed?.exp !== 'number' ||
       parsed.exp <= Date.now()
     ) {
       return null;
     }
 
-    return { username: parsed.u, exp: parsed.exp };
+    return { username: parsed.u, role: parsed.r, exp: parsed.exp };
   } catch {
     return null;
   }

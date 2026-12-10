@@ -1,38 +1,62 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { FamilyFinancialSnapshot } from '@/types/finance';
+import { SESSION_COOKIE_NAME, verifySessionToken } from '@/lib/auth';
 import {
-  getGoogleSheetsMode,
-  loadFamilyDataFromGoogleSheets,
-  saveFamilyDataToGoogleSheets,
-} from '@/lib/googleSheets';
+  loadUserFinancialData,
+  saveUserFinancialData,
+} from '@/lib/userDataStore';
+import { getUserByUsername } from '@/lib/userStore';
+import { FamilyFinancialSnapshot } from '@/types/finance';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
-  const mode = getGoogleSheetsMode();
+function unauthorizedClearSession() {
+  const res = NextResponse.json(
+    { ok: false, error: 'Unauthorized' },
+    { status: 401 }
+  );
+  res.cookies.set(SESSION_COOKIE_NAME, '', {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 0,
+  });
+  return res;
+}
 
-  if (mode === 'unconfigured') {
-    return NextResponse.json({
-      configured: false,
-      mode,
-      hasData: false,
-      snapshot: null,
-    });
+export async function GET(req: NextRequest) {
+  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const session = await verifySessionToken(token);
+
+  if (!session) {
+    return NextResponse.json(
+      { ok: false, error: 'Unauthorized' },
+      { status: 401 }
+    );
+  }
+
+  const existingUser = await getUserByUsername(session.username);
+  if (!existingUser) {
+    return unauthorizedClearSession();
   }
 
   try {
-    const { snapshot } = await loadFamilyDataFromGoogleSheets();
+    const result = await loadUserFinancialData(existingUser.username);
     return NextResponse.json({
-      configured: true,
-      mode,
-      hasData: snapshot !== null,
-      snapshot,
+      configured: result.configured,
+      mode: result.mode,
+      username: existingUser.username,
+      role: existingUser.role,
+      hasData: result.hasData,
+      snapshot: result.snapshot,
     });
   } catch (err) {
     return NextResponse.json(
       {
         configured: true,
-        mode,
+        mode: 'apps_script',
+        username: existingUser.username,
+        role: existingUser.role,
         hasData: false,
         snapshot: null,
         error:
@@ -46,18 +70,19 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
-  const mode = getGoogleSheetsMode();
+  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const session = await verifySessionToken(token);
 
-  if (mode === 'unconfigured') {
+  if (!session) {
     return NextResponse.json(
-      {
-        ok: false,
-        configured: false,
-        mode,
-        error: 'ยังไม่ได้ตั้งค่า Google Sheets ใน .env.local',
-      },
-      { status: 400 }
+      { ok: false, error: 'Unauthorized' },
+      { status: 401 }
     );
+  }
+
+  const existingUser = await getUserByUsername(session.username);
+  if (!existingUser) {
+    return unauthorizedClearSession();
   }
 
   try {
@@ -69,10 +94,10 @@ export async function PUT(req: NextRequest) {
       );
     }
 
-    const result = await saveFamilyDataToGoogleSheets(body.snapshot);
+    const result = await saveUserFinancialData(existingUser.username, body.snapshot);
     return NextResponse.json({
       ok: true,
-      configured: true,
+      configured: result.configured,
       mode: result.mode,
       updatedAt: result.updatedAt,
     });
@@ -80,12 +105,10 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json(
       {
         ok: false,
-        configured: true,
-        mode,
         error:
           err instanceof Error
             ? err.message
-            : 'ไม่สามารถบันทึกข้อมูลลง Google Sheets ได้',
+            : 'ไม่สามารถบันทึกข้อมูลได้',
       },
       { status: 502 }
     );

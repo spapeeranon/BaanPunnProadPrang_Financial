@@ -45,19 +45,27 @@ export default function ExpensesProjectionTab({
   onEditActualExpense,
   onDeleteActualExpense,
 }: ExpensesProjectionTabProps) {
+  const allParents = useMemo(
+    () => familyMembers.filter((m) => m.group === 'parent'),
+    [familyMembers]
+  );
+
+  const allChildren = useMemo(
+    () => familyMembers.filter((m) => m.group === 'child'),
+    [familyMembers]
+  );
+
   const visibleParents = useMemo(() => {
-    const parents = familyMembers.filter((m) => m.group === 'parent');
     return activeMemberId === 'ALL'
-      ? parents
-      : parents.filter((p) => p.id === activeMemberId);
-  }, [activeMemberId, familyMembers]);
+      ? allParents
+      : allParents.filter((p) => p.id === activeMemberId);
+  }, [activeMemberId, allParents]);
 
   const visibleChildren = useMemo(() => {
-    const children = familyMembers.filter((m) => m.group === 'child');
     return activeMemberId === 'ALL'
-      ? children
-      : children.filter((c) => c.id === activeMemberId);
-  }, [activeMemberId, familyMembers]);
+      ? allChildren
+      : allChildren.filter((c) => c.id === activeMemberId);
+  }, [activeMemberId, allChildren]);
 
   const allTargets = useMemo(() => {
     return activeMemberId === 'ALL'
@@ -78,6 +86,9 @@ export default function ExpensesProjectionTab({
       : actualExpenses.filter((e) => e.memberId === activeMemberId);
   }, [activeMemberId, actualExpenses]);
 
+  const parentNamesText = allParents.map((p) => p.name).join(', ') || '-';
+  const childNamesText = allChildren.map((c) => c.name).join(', ') || '-';
+
   return (
     <div className="p-5 sm:p-6 space-y-8">
       {/* SECTION 4.1: PROJECTED FUTURE EXPENSES */}
@@ -93,11 +104,11 @@ export default function ExpensesProjectionTab({
               </h3>
             </div>
             <p className="text-xs text-slate-600 mt-1">
-              • <b>พ่อและแม่ (สรายุทธ, มัลลิกา):</b> คำนวณค่าใช้จ่ายต่อบุคคลต่อปี ตั้งแต่ปัจจุบัน{' '}
-              <b>จนถึงอายุ 60 ปี</b>
-              <br />• <b>ลูกทั้ง 3 คน (ภาคิน, ภณธร, ลลิษา):</b> คำนวณแยกเป็น{' '}
+              • <b>ผู้ปกครอง/พ่อแม่ ({parentNamesText}):</b> คำนวณค่าใช้จ่ายต่อบุคคลต่อปี ตั้งแต่ปัจจุบัน{' '}
+              <b>จนถึงอายุเป้าหมายที่กำหนด</b>
+              <br />• <b>ลูก ({allChildren.length} คน: {childNamesText}):</b> คำนวณแยกเป็น{' '}
               <b>ค่าการศึกษา / ค่าประกัน / ค่าใช้จ่ายทั่วไป</b> ต่อปี ตั้งแต่ปัจจุบัน{' '}
-              <b>จนถึงอายุ 22 ปี</b>
+              <b>จนถึงอายุเป้าหมายที่กำหนด</b>
             </p>
           </div>
           <div className="bg-white px-4 py-3 rounded-xl border border-amber-200 shadow-sm text-left md:text-right shrink-0">

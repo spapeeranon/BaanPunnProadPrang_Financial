@@ -1,5 +1,5 @@
-export type MemberId = 'ALL' | 'sarayut' | 'mallika' | 'pakin' | 'ponthon' | 'lalisa';
-export type ConcreteMemberId = Exclude<MemberId, 'ALL'>;
+export type ConcreteMemberId = string;
+export type MemberId = 'ALL' | ConcreteMemberId;
 
 export type MemberGroup = 'all' | 'parent' | 'child';
 

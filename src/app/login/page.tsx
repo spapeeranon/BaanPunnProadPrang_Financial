@@ -24,6 +24,7 @@ export default function LoginPage() {
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
+        user?: { username?: string; role?: 'admin' | 'member' };
       };
 
       if (!res.ok || !data?.ok) {
@@ -32,9 +33,16 @@ export default function LoginPage() {
         return;
       }
 
+      const role = data.user?.role === 'admin' ? 'admin' : 'member';
       const from = new URLSearchParams(window.location.search).get('from');
-      const target =
-        from && from.startsWith('/') && !from.startsWith('//') ? from : '/';
+      const isSafeFrom = Boolean(from && from.startsWith('/') && !from.startsWith('//'));
+      const isAdminRoute = Boolean(from && (from === '/admin' || from.startsWith('/admin/')));
+
+      let target = role === 'admin' ? '/admin' : '/';
+      if (isSafeFrom && from && (!isAdminRoute || role === 'admin')) {
+        target = from;
+      }
+
       window.location.href = target;
     } catch {
       setError('ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาลองใหม่อีกครั้ง');

@@ -44,6 +44,9 @@ export type SheetName = (typeof SHEET_NAMES)[number];
 type CellValue = string | number;
 export type SheetRowsMap = Record<SheetName, CellValue[][]>;
 
+const STANDARD_SETTINGS_KEYS = new Set(['usdToThbRate', 'updatedAt']);
+const cachedExtraSettings = new Map<string, string>();
+
 export function getGoogleSheetsMode(): GoogleSheetsMode {
   const spreadsheetId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID?.trim();
   const serviceEmail = process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL?.trim();
@@ -65,7 +68,10 @@ export function getGoogleSheetsMode(): GoogleSheetsMode {
 // SERIALIZE / DESERIALIZE SNAPSHOT <-> 8 READABLE GOOGLE SHEET TABLES
 // =========================================================================
 
-export function serializeSnapshotToSheets(snapshot: FamilyFinancialSnapshot): SheetRowsMap {
+export function serializeSnapshotToSheets(
+  snapshot: FamilyFinancialSnapshot,
+  extraSettings?: Array<[string, CellValue]>
+): SheetRowsMap {
   const nowIso = snapshot.updatedAt || new Date().toISOString();
 
   const membersRows: CellValue[][] = [
@@ -164,6 +170,7 @@ export function serializeSnapshotToSheets(snapshot: FamilyFinancialSnapshot): Sh
     ['key', 'value'],
     ['usdToThbRate', snapshot.usdToThbRate],
     ['updatedAt', nowIso],
+    ...(extraSettings || []).filter(([k]) => !STANDARD_SETTINGS_KEYS.has(k)),
   ];
 
   return {
@@ -269,6 +276,11 @@ export function deserializeSheetsToSnapshot(
         })
       : INITIAL_FAMILY_MEMBERS;
 
+  const concreteMemberCount = familyMembers.filter((m) => m.id !== 'ALL').length;
+  const normalizedFamilyMembers = familyMembers.map((m) =>
+    m.id === 'ALL' ? { ...m, role: `ทั้งหมด ${concreteMemberCount} คน` } : m
+  );
+
   const assetCategories: AssetCategory[] = [];
   const debtCategories: DebtCategory[] = [];
   const incomeCategories: SimpleCategory[] = [];
@@ -353,19 +365,32 @@ export function deserializeSheetsToSnapshot(
       annualAmount: toNum(r[4]),
     }));
 
-  const expenseProjections: ExpenseProjectionsMap = { ...INITIAL_EXPENSE_PROJECTIONS };
+  const expenseProjections: ExpenseProjectionsMap = {};
+  for (const m of normalizedFamilyMembers) {
+    if (m.id === 'ALL') continue;
+    const initProj = INITIAL_EXPENSE_PROJECTIONS[m.id];
+    if (initProj) {
+      expenseProjections[m.id] = { ...initProj };
+    } else {
+      expenseProjections[m.id] =
+        m.group === 'parent'
+          ? { annualGeneral: 0 }
+          : { annualEducation: 0, annualInsurance: 0, annualGeneral: 0 };
+    }
+  }
+
   const projRows = (sheets.Projections || []).slice(1).filter((r) => r && toStr(r[0]).trim() !== '');
   for (const r of projRows) {
-    const memberId = toStr(r[0]) as ConcreteMemberId;
-    if (memberId in expenseProjections) {
-      const edu = toNum(r[1]);
-      const ins = toNum(r[2]);
-      const gen = toNum(r[3]);
-      expenseProjections[memberId] =
-        memberId === 'sarayut' || memberId === 'mallika'
-          ? { annualGeneral: gen }
-          : { annualEducation: edu, annualInsurance: ins, annualGeneral: gen };
-    }
+    const memberId = toStr(r[0]).trim() as ConcreteMemberId;
+    if (!memberId || memberId === 'ALL') continue;
+    const member = normalizedFamilyMembers.find((m) => m.id === memberId);
+    const edu = toNum(r[1]);
+    const ins = toNum(r[2]);
+    const gen = toNum(r[3]);
+    expenseProjections[memberId] =
+      member?.group === 'parent'
+        ? { annualGeneral: gen }
+        : { annualEducation: edu, annualInsurance: ins, annualGeneral: gen };
   }
 
   let usdToThbRate = INITIAL_USD_TO_THB_RATE;
@@ -378,11 +403,13 @@ export function deserializeSheetsToSnapshot(
       if (!isNaN(parsed) && parsed > 0) usdToThbRate = parsed;
     } else if (key === 'updatedAt' && val) {
       updatedAt = val;
+    } else if (key && !STANDARD_SETTINGS_KEYS.has(key)) {
+      cachedExtraSettings.set(key, toStr(r?.[1]));
     }
   }
 
   return {
-    familyMembers,
+    familyMembers: normalizedFamilyMembers,
     assetCategories,
     debtCategories,
     incomeCategories,
@@ -516,12 +543,15 @@ async function loadFromServiceAccount(): Promise<FamilyFinancialSnapshot | null>
   return deserializeSheetsToSnapshot(sheetsMap);
 }
 
-async function saveToServiceAccount(snapshot: FamilyFinancialSnapshot): Promise<void> {
+async function saveToServiceAccount(
+  snapshot: FamilyFinancialSnapshot,
+  extraSettings: Array<[string, CellValue]>
+): Promise<void> {
   const spreadsheetId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID!.trim();
   const token = await getServiceAccountToken();
   await ensureRequiredTabsExist(spreadsheetId, token);
 
-  const sheetsMap = serializeSnapshotToSheets(snapshot);
+  const sheetsMap = serializeSnapshotToSheets(snapshot, extraSettings);
 
   // 1. Clear old rows in all 8 tabs
   const clearRes = await fetch(
@@ -605,10 +635,13 @@ async function loadFromAppsScript(): Promise<FamilyFinancialSnapshot | null> {
   return deserializeSheetsToSnapshot(json.sheets);
 }
 
-async function saveToAppsScript(snapshot: FamilyFinancialSnapshot): Promise<void> {
+async function saveToAppsScript(
+  snapshot: FamilyFinancialSnapshot,
+  extraSettings: Array<[string, CellValue]>
+): Promise<void> {
   const baseUrl = process.env.GOOGLE_APPS_SCRIPT_URL!.trim();
   const secret = process.env.GOOGLE_APPS_SCRIPT_SECRET?.trim();
-  const sheetsMap = serializeSnapshotToSheets(snapshot);
+  const sheetsMap = serializeSnapshotToSheets(snapshot, extraSettings);
 
   const res = await fetch(baseUrl, {
     method: 'POST',
@@ -630,6 +663,260 @@ async function saveToAppsScript(snapshot: FamilyFinancialSnapshot): Promise<void
   if (json?.error) {
     throw new Error(json.error);
   }
+}
+
+// =========================================================================
+// SETTINGS KEY HELPERS (Preserves auth_users across financial saves)
+// =========================================================================
+
+async function readSettingsRowsRaw(): Promise<unknown[][]> {
+  const mode = getGoogleSheetsMode();
+  if (mode === 'unconfigured') return [];
+
+  if (mode === 'service_account') {
+    const spreadsheetId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID!.trim();
+    const token = await getServiceAccountToken();
+    await ensureRequiredTabsExist(spreadsheetId, token);
+
+    const res = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+        spreadsheetId
+      )}/values/${encodeURIComponent('Settings!A:B')}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      }
+    );
+
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Google Sheets settings read error (${res.status}): ${txt.slice(0, 200)}`);
+    }
+
+    const json = (await res.json()) as { values?: unknown[][] };
+    return json?.values || [];
+  }
+
+  const baseUrl = process.env.GOOGLE_APPS_SCRIPT_URL!.trim();
+  const secret = process.env.GOOGLE_APPS_SCRIPT_SECRET?.trim();
+  const url = secret
+    ? `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}secret=${encodeURIComponent(secret)}`
+    : baseUrl;
+
+  const res = await fetch(url, {
+    method: 'GET',
+    redirect: 'follow',
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Google Apps Script GET error (HTTP ${res.status})`);
+  }
+
+  const json = (await res.json()) as { error?: string; sheets?: { Settings?: unknown[][] } };
+  if (json?.error) {
+    throw new Error(json.error);
+  }
+  return json?.sheets?.Settings || [];
+}
+
+async function readAllExtraSettings(): Promise<Array<[string, CellValue]>> {
+  try {
+    const rows = await readSettingsRowsRaw();
+    const map = new Map<string, string>(cachedExtraSettings);
+    for (const r of rows.slice(1)) {
+      const key = toStr(r?.[0]).trim();
+      if (key && !STANDARD_SETTINGS_KEYS.has(key)) {
+        const val = toStr(r?.[1]);
+        map.set(key, val);
+        cachedExtraSettings.set(key, val);
+      }
+    }
+    return Array.from(map.entries());
+  } catch {
+    return Array.from(cachedExtraSettings.entries());
+  }
+}
+
+export async function readGoogleSheetsSetting(key: string): Promise<string | null> {
+  if (getGoogleSheetsMode() === 'unconfigured') return null;
+
+  const rows = await readSettingsRowsRaw();
+  let found: string | null = null;
+  for (const r of rows.slice(1)) {
+    const k = toStr(r?.[0]).trim();
+    const v = toStr(r?.[1]);
+    if (k && !STANDARD_SETTINGS_KEYS.has(k)) {
+      cachedExtraSettings.set(k, v);
+    }
+    if (k === key) {
+      found = v;
+    }
+  }
+  return found;
+}
+
+async function writeSettingsSheetRows(nextRows: CellValue[][]): Promise<void> {
+  const mode = getGoogleSheetsMode();
+  if (mode === 'unconfigured') {
+    throw new Error('ยังไม่ได้ตั้งค่าการเชื่อมต่อ Google Sheets');
+  }
+
+  if (mode === 'service_account') {
+    const spreadsheetId = process.env.GOOGLE_SHEETS_SPREADSHEET_ID!.trim();
+    const token = await getServiceAccountToken();
+    await ensureRequiredTabsExist(spreadsheetId, token);
+
+    const clearRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+        spreadsheetId
+      )}/values:batchClear`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ ranges: ['Settings!A:Z'] }),
+        cache: 'no-store',
+      }
+    );
+    if (!clearRes.ok) {
+      const txt = await clearRes.text();
+      throw new Error(`Google Sheets settings clear error (${clearRes.status}): ${txt.slice(0, 200)}`);
+    }
+
+    const writeRes = await fetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(
+        spreadsheetId
+      )}/values:batchUpdate`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          valueInputOption: 'RAW',
+          data: [{ range: 'Settings!A1', values: nextRows }],
+        }),
+        cache: 'no-store',
+      }
+    );
+    if (!writeRes.ok) {
+      const txt = await writeRes.text();
+      throw new Error(`Google Sheets settings write error (${writeRes.status}): ${txt.slice(0, 200)}`);
+    }
+    return;
+  }
+
+  const baseUrl = process.env.GOOGLE_APPS_SCRIPT_URL!.trim();
+  const secret = process.env.GOOGLE_APPS_SCRIPT_SECRET?.trim();
+  const res = await fetch(baseUrl, {
+    method: 'POST',
+    redirect: 'follow',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      secret: secret || undefined,
+      sheets: { Settings: nextRows },
+    }),
+    cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Google Apps Script POST error (HTTP ${res.status})`);
+  }
+
+  const json = (await res.json()) as { error?: string };
+  if (json?.error) {
+    throw new Error(json.error);
+  }
+}
+
+export async function writeGoogleSheetsSetting(key: string, value: string): Promise<void> {
+  if (getGoogleSheetsMode() === 'unconfigured') {
+    throw new Error('ยังไม่ได้ตั้งค่าการเชื่อมต่อ Google Sheets');
+  }
+
+  const existingRows = await readSettingsRowsRaw().catch(() => [] as unknown[][]);
+  const entries = new Map<string, CellValue>();
+  for (const r of existingRows.slice(1)) {
+    const k = toStr(r?.[0]).trim();
+    if (!k) continue;
+    const rawVal = r?.[1];
+    entries.set(k, typeof rawVal === 'number' ? rawVal : toStr(rawVal));
+    if (!STANDARD_SETTINGS_KEYS.has(k)) {
+      cachedExtraSettings.set(k, toStr(rawVal));
+    }
+  }
+
+  entries.set(key, value);
+  if (!STANDARD_SETTINGS_KEYS.has(key)) {
+    cachedExtraSettings.set(key, value);
+  }
+
+  const nextRows: CellValue[][] = [['key', 'value'], ...Array.from(entries.entries())];
+  await writeSettingsSheetRows(nextRows);
+}
+
+export async function readGoogleSheetsSettingsByPrefix(
+  prefix: string
+): Promise<Array<[string, string]>> {
+  if (getGoogleSheetsMode() === 'unconfigured') return [];
+
+  const rows = await readSettingsRowsRaw();
+  const matches: Array<[string, string]> = [];
+  for (const r of rows.slice(1)) {
+    const k = toStr(r?.[0]).trim();
+    const v = toStr(r?.[1]);
+    if (k && !STANDARD_SETTINGS_KEYS.has(k)) {
+      cachedExtraSettings.set(k, v);
+    }
+    if (k.startsWith(prefix)) {
+      matches.push([k, v]);
+    }
+  }
+  return matches;
+}
+
+export async function replaceGoogleSheetsSettingsByPrefix(
+  prefix: string,
+  nextEntries: Array<[string, string]>
+): Promise<void> {
+  if (getGoogleSheetsMode() === 'unconfigured') {
+    throw new Error('ยังไม่ได้ตั้งค่าการเชื่อมต่อ Google Sheets');
+  }
+
+  const existingRows = await readSettingsRowsRaw().catch(() => [] as unknown[][]);
+  const entries = new Map<string, CellValue>();
+
+  for (const r of existingRows.slice(1)) {
+    const k = toStr(r?.[0]).trim();
+    if (!k || k.startsWith(prefix)) continue;
+    const rawVal = r?.[1];
+    entries.set(k, typeof rawVal === 'number' ? rawVal : toStr(rawVal));
+    if (!STANDARD_SETTINGS_KEYS.has(k)) {
+      cachedExtraSettings.set(k, toStr(rawVal));
+    }
+  }
+
+  for (const k of Array.from(cachedExtraSettings.keys())) {
+    if (k.startsWith(prefix)) {
+      cachedExtraSettings.delete(k);
+    }
+  }
+
+  for (const [k, v] of nextEntries) {
+    entries.set(k, v);
+    if (!STANDARD_SETTINGS_KEYS.has(k)) {
+      cachedExtraSettings.set(k, v);
+    }
+  }
+
+  const nextRows: CellValue[][] = [['key', 'value'], ...Array.from(entries.entries())];
+  await writeSettingsSheetRows(nextRows);
 }
 
 // =========================================================================
@@ -660,11 +947,12 @@ export async function saveFamilyDataToGoogleSheets(
     throw new Error('ยังไม่ได้ตั้งค่าการเชื่อมต่อ Google Sheets ในไฟล์ .env.local');
   }
 
+  const extraSettings = await readAllExtraSettings();
   const stamped: FamilyFinancialSnapshot = { ...snapshot, updatedAt };
   if (mode === 'service_account') {
-    await saveToServiceAccount(stamped);
+    await saveToServiceAccount(stamped, extraSettings);
   } else {
-    await saveToAppsScript(stamped);
+    await saveToAppsScript(stamped, extraSettings);
   }
 
   return { mode, updatedAt };
