@@ -1,0 +1,379 @@
+--- a/src/lib/marketData/thaiFunds.ts
++++ b/src/lib/marketData/thaiFunds.ts
+@@ -16,24 +16,26 @@
+ 
+-interface SecFundEntry {
+-  proj_id: string;
+-  proj_abbr_name: string;
+-}
+-
+-// In-memory server caches to avoid hammering public/SEC fund directories
++interface SecSearchFundEntry {
++  proj_id?: string;
++  proj_abbr_name?: string;
++  class_abbr_name?: string;
++  fund_status?: string;
++}
++
++const PUBLIC_NAV_HEADERS: Record<string, string> = {
++  'User-Agent':
++    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
++  Accept: 'application/json, text/plain, */*',
++  'Accept-Language': 'th-TH,th;q=0.9,en-US;q=0.8,en;q=0.7',
++  Referer: 'https://www.finnomena.com/fund/',
++  Origin: 'https://www.finnomena.com',
++};
++
+ let publicFundCache: { fetchedAt: number; items: PublicFundDirectoryEntry[] } | null = null;
+-const PUBLIC_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
+-
+-let secFundCache: { fetchedAt: number; map: Map<string, string> } | null = null;
+-const SEC_CACHE_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+-
+-/**
+- * Extracts Thai mutual fund code from labels such as:
+- * - "SCBRMNDQ (RMF)" -> "SCBRMNDQ"
+- * - "K-CHANGE-SSF" -> "K-CHANGE-SSF"
+- * - "K-US500X-A" -> "K-US500X-A"
+- * - "SCBS&P500" -> "SCBS&P500"
+- */
++const PUBLIC_CACHE_TTL_MS = 60 * 60 * 1000;
++
++const secProjIdCache = new Map<string, { projId: string; matchedCode: string; cachedAt: number }>();
++const SEC_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
++
+ export function resolveThaiFundCode(symbol: string, explicitTicker?: string): string {
+   const raw = (explicitTicker?.trim() || symbol.trim()).toUpperCase();
+-  // Remove trailing descriptive parenthetical like " (RMF)" or " (SSF)"
+   const stripped = raw.replace(/\s*\((RMF|SSF|THAIESG|TESG)\)\s*$/i, '').trim();
+@@ -47,56 +49,80 @@
+ 
+-// =========================================================================
+-// TIER 1: Official SEC Thailand (ก.ล.ต.) Open API (when SEC_API_KEY is set)
+-// Docs: https://api-portal.sec.or.th/
+-// =========================================================================
+-async function getSecFundProjIdMap(apiKey: string): Promise<Map<string, string>> {
+-  if (secFundCache && Date.now() - secFundCache.fetchedAt < SEC_CACHE_TTL_MS) {
+-    return secFundCache.map;
+-  }
+-
+-  const headers = { 'Ocp-Apim-Subscription-Key': apiKey };
+-  const map = new Map<string, string>();
+-
+-  const amcRes = await fetch('https://api.sec.or.th/FundFactsheet/fund/amc', {
+-    headers,
+-    cache: 'no-store',
+-    signal: AbortSignal.timeout(8000),
+-  });
+-  if (!amcRes.ok) {
+-    throw new Error(`SEC AMC API responded with ${amcRes.status}`);
+-  }
+-
+-  const amcs: Array<{ unique_id?: string }> = await amcRes.json();
+-
+-  // Fetch fund lists per AMC in small concurrent batches
+-  const batchSize = 6;
+-  for (let i = 0; i < amcs.length; i += batchSize) {
+-    const slice = amcs.slice(i, i + batchSize);
+-    await Promise.all(
+-      slice.map(async (amc) => {
+-        if (!amc.unique_id) return;
+-        try {
+-          const res = await fetch(
+-            `https://api.sec.or.th/FundFactsheet/fund/amc/${encodeURIComponent(amc.unique_id)}`,
+-            { headers, cache: 'no-store', signal: AbortSignal.timeout(8000) }
+-          );
+-          if (!res.ok) return;
+-          const funds: SecFundEntry[] = await res.json();
+-          if (Array.isArray(funds)) {
+-            funds.forEach((f) => {
+-              if (f.proj_abbr_name && f.proj_id) {
+-                map.set(f.proj_abbr_name.toUpperCase(), f.proj_id);
+-                map.set(normalizeFundKey(f.proj_abbr_name), f.proj_id);
+-              }
+-            });
+-          }
+-        } catch {
+-          // Ignore individual AMC fetch errors
+-        }
+-      })
+-    );
+-  }
+-
+-  secFundCache = { fetchedAt: Date.now(), map };
+-  return map;
++function getSecApiKeys(): { factsheetKey: string; dailyInfoKey: string } {
++  const sharedKey = process.env.SEC_API_KEY?.trim() || '';
++  const factsheetKey = process.env.SEC_FACTSHEET_API_KEY?.trim() || sharedKey;
++  const dailyInfoKey = process.env.SEC_DAILY_INFO_API_KEY?.trim() || sharedKey;
++  return { factsheetKey, dailyInfoKey };
++}
++
++function pickBestSecMatch(
++  code: string,
++  entries: SecSearchFundEntry[]
++): { projId: string; matchedCode: string } | null {
++  const upper = code.toUpperCase();
++  const norm = normalizeFundKey(upper);
++  const valid = entries.filter((e) => Boolean(e.proj_id));
++  if (valid.length === 0) return null;
++
++  const getLabel = (e: SecSearchFundEntry) =>
++    (e.class_abbr_name || e.proj_abbr_name || '').trim().toUpperCase();
++
++  const exact = valid.find((e) => getLabel(e) === upper);
++  if (exact?.proj_id) {
++    return { projId: exact.proj_id, matchedCode: getLabel(exact) || upper };
++  }
++
++  const normMatch = valid.find((e) => normalizeFundKey(getLabel(e)) === norm);
++  if (normMatch?.proj_id) {
++    return { projId: normMatch.proj_id, matchedCode: getLabel(normMatch) || upper };
++  }
++
++  const activeFirst =
++    valid.find((e) => (e.fund_status || '').toUpperCase() === 'RG') || valid[0];
++  return activeFirst?.proj_id
++    ? { projId: activeFirst.proj_id, matchedCode: getLabel(activeFirst) || upper }
++    : null;
++}
++
++async function resolveSecProjId(
++  code: string,
++  factsheetKey: string
++): Promise<{ projId: string; matchedCode: string } | null> {
++  const cacheKey = normalizeFundKey(code);
++  const cached = secProjIdCache.get(cacheKey);
++  if (cached && Date.now() - cached.cachedAt < SEC_CACHE_TTL_MS) {
++    return { projId: cached.projId, matchedCode: cached.matchedCode };
++  }
++
++  const headers = {
++    'Ocp-Apim-Subscription-Key': factsheetKey,
++    'Content-Type': 'application/json',
++    Accept: 'application/json',
++  };
++
++  for (const endpoint of [
++    'https://api.sec.or.th/FundFactsheet/fund',
++    'https://api.sec.or.th/FundFactsheet/fund/class_fund',
++  ]) {
++    try {
++      const res = await fetch(endpoint, {
++        method: 'POST',
++        headers,
++        body: JSON.stringify({ name: code }),
++        cache: 'no-store',
++        signal: AbortSignal.timeout(8000),
++      });
++      if (res.status !== 200) continue;
++      const payload = await res.json();
++      const list: SecSearchFundEntry[] = Array.isArray(payload) ? payload : [];
++      const matched = pickBestSecMatch(code, list);
++      if (matched) {
++        secProjIdCache.set(cacheKey, { ...matched, cachedAt: Date.now() });
++        return matched;
++      }
++    } catch {
++      continue;
++    }
++  }
++
++  return null;
+ }
+@@ -105,14 +131,15 @@
+   code: string,
+-  apiKey: string
++  factsheetKey: string,
++  dailyInfoKey: string
+ ): Promise<ThaiFundNavResult | null> {
+   try {
+-    const map = await getSecFundProjIdMap(apiKey);
+-    const upper = code.toUpperCase();
+-    const projId = map.get(upper) || map.get(normalizeFundKey(upper));
+-    if (!projId) return null;
+-
+-    const headers = { 'Ocp-Apim-Subscription-Key': apiKey };
++    const resolved = await resolveSecProjId(code, factsheetKey);
++    if (!resolved) return null;
++
++    const headers = {
++      'Ocp-Apim-Subscription-Key': dailyInfoKey,
++      Accept: 'application/json',
++    };
+     const today = new Date();
+ 
+-    // Check up to 7 days back to handle weekends / Thai market holidays (204 No Content)
+     for (let daysBack = 0; daysBack < 7; daysBack++) {
+@@ -123,3 +150,3 @@
+       const res = await fetch(
+-        `https://api.sec.or.th/FundDailyInfo/${encodeURIComponent(projId)}/dailynav/${navDate}`,
++        `https://api.sec.or.th/FundDailyInfo/${encodeURIComponent(resolved.projId)}/dailynav/${navDate}`,
+         { headers, cache: 'no-store', signal: AbortSignal.timeout(6000) }
+@@ -133,3 +160,3 @@
+             queryCode: code,
+-            matchedCode: upper,
++            matchedCode: resolved.matchedCode,
+             price: Number(navVal.toFixed(4)),
+@@ -143,3 +170,3 @@
+   } catch {
+-    // Fall back to public NAV directory below
++    return null;
+   }
+@@ -148,5 +175,2 @@
+ 
+-// =========================================================================
+-// TIER 2: Public Daily Thai Mutual Fund NAV (Works out-of-the-box, no key)
+-// =========================================================================
+ async function getPublicFundDirectory(): Promise<PublicFundDirectoryEntry[]> {
+@@ -156,18 +180,62 @@
+ 
+-  const res = await fetch('https://www.finnomena.com/fn3/api/fund/v2/public/funds', {
+-    cache: 'no-store',
+-    signal: AbortSignal.timeout(10000),
+-  });
+-  if (!res.ok) {
+-    throw new Error(`Public Thai Fund directory responded with ${res.status}`);
+-  }
+-  const json = await res.json();
+-  const items: PublicFundDirectoryEntry[] = Array.isArray(json)
+-    ? json
+-    : Array.isArray(json?.data)
+-      ? json.data
+-      : [];
+-
+-  publicFundCache = { fetchedAt: Date.now(), items };
+-  return items;
++  let lastStatus: number | null = null;
++  const endpoints: Array<{ url: string; mapItems: (json: unknown) => PublicFundDirectoryEntry[] }> = [
++    {
++      url: 'https://www.finnomena.com/fn3/api/fund/v2/public/funds',
++      mapItems: (json: unknown) => {
++        const obj = json as { data?: PublicFundDirectoryEntry[] };
++        return Array.isArray(json)
++          ? (json as PublicFundDirectoryEntry[])
++          : Array.isArray(obj?.data)
++            ? obj.data
++            : [];
++      },
++    },
++    {
++      url: 'https://www.finnomena.com/fn3/api/fund/public/list',
++      mapItems: (json: unknown) => {
++        if (!Array.isArray(json)) return [];
++        return json
++          .map((raw) => {
++            const item = raw as { id?: string; fund_id?: string; short_code?: string; name_th?: string };
++            return {
++              fund_id: item.fund_id || item.id || '',
++              short_code: item.short_code || '',
++              name_th: item.name_th,
++            };
++          })
++          .filter((item) => Boolean(item.fund_id && item.short_code));
++      },
++    },
++  ];
++
++  for (const ep of endpoints) {
++    try {
++      const res = await fetch(ep.url, {
++        headers: PUBLIC_NAV_HEADERS,
++        cache: 'no-store',
++        signal: AbortSignal.timeout(10000),
++      });
++      lastStatus = res.status;
++      if (!res.ok) continue;
++      const json = await res.json();
++      const items = ep.mapItems(json);
++      if (items.length > 0) {
++        publicFundCache = { fetchedAt: Date.now(), items };
++        return items;
++      }
++    } catch {
++      continue;
++    }
++  }
++
++  if (lastStatus === 403) {
++    throw new Error(
++      'แหล่งข้อมูล NAV สาธารณะถูก Cloudflare บล็อก (HTTP 403) กรุณาตั้งค่า SEC_API_KEY (หรือ SEC_FACTSHEET_API_KEY + SEC_DAILY_INFO_API_KEY) ของ ก.ล.ต. ใน Vercel / .env.local'
++    );
++  }
++
++  throw new Error(
++    `Public Thai Fund directory responded with ${lastStatus ?? 'network error'}`
++  );
+ }
+@@ -181,3 +249,2 @@
+ 
+-  // 1. Exact short_code match
+   const exact = directory.find((f) => (f.short_code || '').toUpperCase() === upper);
+@@ -185,3 +252,2 @@
+ 
+-  // 2. Class suffix match e.g. SCBRMNDQ -> SCBRMNDQ(A), K-US500X-A -> K-US500X-A(A)
+   const classMatch = directory.find((f) => {
+@@ -192,9 +258,3 @@
+ 
+-  // 3. Normalized alphanumeric match
+-  const normMatch = directory.find(
+-    (f) => normalizeFundKey(f.short_code || '') === norm
+-  );
+-  if (normMatch) return normMatch;
+-
+-  return undefined;
++  return directory.find((f) => normalizeFundKey(f.short_code || '') === norm);
+ }
+@@ -221,3 +281,7 @@
+       )}/nav/q?range=1D`,
+-      { cache: 'no-store', signal: AbortSignal.timeout(8000) }
++      {
++        headers: PUBLIC_NAV_HEADERS,
++        cache: 'no-store',
++        signal: AbortSignal.timeout(8000),
++      }
+     );
+@@ -230,3 +294,6 @@
+         source: 'Thai Fund NAV',
+-        error: `ดึง NAV กองทุน ${entry.short_code} ไม่สำเร็จ (HTTP ${res.status})`,
++        error:
++          res.status === 403
++            ? 'แหล่งข้อมูล NAV สาธารณะถูก Cloudflare บล็อก (HTTP 403) กรุณาตั้งค่า SEC_API_KEY ของ ก.ล.ต.'
++            : `ดึง NAV กองทุน ${entry.short_code} ไม่สำเร็จ (HTTP ${res.status})`,
+       };
+@@ -277,10 +344,9 @@
+ 
+-  const secApiKey = process.env.SEC_API_KEY?.trim();
++  const { factsheetKey, dailyInfoKey } = getSecApiKeys();
+   const remainingForPublic: string[] = [];
+ 
+-  // Tier 1: Official SEC Thailand API if SEC_API_KEY is configured
+-  if (secApiKey) {
++  if (factsheetKey && dailyInfoKey) {
+     await Promise.all(
+       uniqueCodes.map(async (code) => {
+-        const secResult = await fetchNavFromSecApi(code, secApiKey);
++        const secResult = await fetchNavFromSecApi(code, factsheetKey, dailyInfoKey);
+         if (secResult && secResult.price !== null) {
+@@ -296,3 +362,2 @@
+ 
+-  // Tier 2: Public Daily Thai Fund NAV fallback
+   if (remainingForPublic.length > 0) {
+--- a/.env.example
++++ b/.env.example
+@@ -20,7 +20,12 @@
+ # =========================================================================
+-# 2. OPTIONAL: Official SEC Thailand (ก.ล.ต.) Open API Key
++# 2. OPTIONAL (แนะนำสำหรับ Vercel): Official SEC Thailand (ก.ล.ต.) Open API
+ # =========================================================================
+-# สมัครฟรีที่ https://api-portal.sec.or.th/ (Fund Factsheet + Fund Daily Info)
+-# หากเว้นว่างไว้ ระบบจะใช้ Daily Thai Fund NAV สาธารณะโดยอัตโนมัติ
++# สมัครฟรีที่ https://api-portal.sec.or.th/ แล้ว Subscribe ชุด:
++#   1) Fund Factsheet  2) Fund Daily Info
++# หากใช้คีย์เดียวกันทั้ง 2 ชุด ใส่แค่ SEC_API_KEY ได้เลย
++# หากเว็บ ก.ล.ต. แยกคีย์เป็น 2 ชุด ให้ใส่ SEC_FACTSHEET_API_KEY และ SEC_DAILY_INFO_API_KEY
++# (หากเว้นว่าง ระบบจะใช้แหล่ง NAV สาธารณะ ซึ่งอาจถูก Cloudflare บล็อก 403 บน Vercel)
+ SEC_API_KEY=
++SEC_FACTSHEET_API_KEY=
++SEC_DAILY_INFO_API_KEY=
+ 
