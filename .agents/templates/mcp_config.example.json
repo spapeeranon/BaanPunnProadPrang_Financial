@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "family-financial-tracker-stdio": {
+      "command": "npx",
+      "args": ["--project", "Family Financial Tracker"],
+      "env": {
+        "APP_ENV": "development"
+      }
+    },
+    "family-financial-tracker-http": {
+      "url": "http://localhost:3000/api/mcp"
+    }
+  }
+}

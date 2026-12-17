@@ -39,3 +39,8 @@ AppSript Detail.txt
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+backup/
+.agents/ck/last_alert.log
+.env
+__pycache__/
+*.pyc

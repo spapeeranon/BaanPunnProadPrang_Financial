@@ -75,12 +75,17 @@ async function resolveMarketPrices(
     }
   }
 
+  const cryptoRequests = cryptoTasks.map((t) => ({
+    ticker: t.ticker,
+    currency: t.item.currency,
+  }));
+  if (includeExchangeRate) {
+    cryptoRequests.push({ ticker: 'BTC', currency: 'USD' });
+  }
+
   const [stockMap, cryptoMap, fundMap] = await Promise.all([
     fetchStockQuotes(stockTasks.map((t) => t.ticker)),
-    fetchCryptoPrices(
-      cryptoTasks.map((t) => ({ ticker: t.ticker, currency: t.item.currency })),
-      effectiveUsdRate
-    ),
+    fetchCryptoPrices(cryptoRequests, effectiveUsdRate),
     fetchThaiFundNavs(fundTasks.map((t) => t.code)),
   ]);
 
@@ -131,11 +136,23 @@ async function resolveMarketPrices(
     };
   });
 
+  const fetchedAt = new Date().toISOString();
+  const btcQuote = includeExchangeRate ? cryptoMap.get('BTC:USD') : undefined;
+  const btcUsd =
+    btcQuote && typeof btcQuote.price === 'number' && btcQuote.price > 0
+      ? {
+          price: btcQuote.price,
+          source: btcQuote.source,
+          asOf: btcQuote.asOf || fetchedAt,
+        }
+      : null;
+
   return {
     usdToThb,
+    btcUsd,
     results,
     secApiConfigured: Boolean(process.env.SEC_API_KEY?.trim()),
-    fetchedAt: new Date().toISOString(),
+    fetchedAt,
   };
 }
 
@@ -168,11 +185,28 @@ export async function GET(req: NextRequest) {
       : 'THB') as CurrencyCode;
 
     if (!symbol && !ticker) {
+      const fetchedAt = new Date().toISOString();
       const usdToThb = await fetchUsdToThbRate();
+      const effectiveUsdRate = usdToThb?.rate ?? 34.5;
+      const cryptoMap = await fetchCryptoPrices(
+        [{ ticker: 'BTC', currency: 'USD' }],
+        effectiveUsdRate
+      );
+      const btcQuote = cryptoMap.get('BTC:USD');
+      const btcUsd =
+        btcQuote && typeof btcQuote.price === 'number' && btcQuote.price > 0
+          ? {
+              price: btcQuote.price,
+              source: btcQuote.source,
+              asOf: btcQuote.asOf || fetchedAt,
+            }
+          : null;
+
       return NextResponse.json({
         usdToThb,
+        btcUsd,
         secApiConfigured: Boolean(process.env.SEC_API_KEY?.trim()),
-        fetchedAt: new Date().toISOString(),
+        fetchedAt,
       });
     }
 

@@ -1,0 +1,341 @@
+# คู่มือระบบและการเริ่มต้นใช้งานแบบเข้าใจง่าย (ฉบับภาษาไทย)
+
+> **คู่มือฉบับภาษาอังกฤษ (English Edition):** [MANUAL_EN.md](./MANUAL_EN.md)  
+> **คู่มือกฎหลัก:** [AGENTS.md](./AGENTS.md) | **สารบัญกฎแยกตามงาน:** [.agents/rules/rules.md](./.agents/rules/rules.md)
+
+## สารบัญ
+1. [ภาพรวมแบบเข้าใจง่าย คำศัพท์พื้นฐาน และโครงสร้างระบบ](#1-ภาพรวมแบบเข้าใจง่าย-คำศัพท์พื้นฐาน-และโครงสร้างระบบ)
+2. [ความสามารถทั้งหมด (พร้อมเมนูคลิกช่วยเลือก)](#2-ความสามารถทั้งหมด-พร้อมเมนูคลิกช่วยเลือก)
+3. [คู่มือคำสั่ง: ตารางลัดตามเป้าหมาย และรายการคำสั่งทั้งหมด](#3-คู่มือคำสั่ง-ตารางลัดตามเป้าหมาย-และรายการคำสั่งทั้งหมด)
+4. [ตัวอย่างการใช้งานจริงตั้งแต่เปิดแชตจนจบงาน](#4-ตัวอย่างการใช้งานจริงตั้งแต่เปิดแชตจนจบงาน)
+5. [คู่มือเริ่มต้นสำหรับโปรเจกต์ใหม่: ต้องมีอะไร • ต้องเตรียมอะไร • ต้องทำอะไร](#5-คู่มือเริ่มต้นสำหรับโปรเจกต์ใหม่-ต้องมีอะไร--ต้องเตรียมอะไร--ต้องทำอะไร)
+6. [วิธีปรับแต่งเวิร์กโฟลว์: เพิ่ม Agent, กฎ, ข้อห้าม และ Skill (+ แนะนำเปิด Turbo Mode)](#6-วิธีปรับแต่งเวิร์กโฟลว์-เพิ่ม-agent-กฎ-ข้อห้าม-และ-skill--แนะนำเปิด-turbo-mode)
+
+---
+
+## 1. ภาพรวมแบบเข้าใจง่าย คำศัพท์พื้นฐาน และโครงสร้างระบบ
+
+คุณ **ไม่จำเป็นต้องเขียนโปรแกรมเป็น** ก็ใช้งานเวิร์กโฟลว์นี้ได้ทันที ชุดนี้จะจัดระเบียบ AI ในแอป Antigravity ให้ทำงานเหมือนทีมมืออาชีพที่อธิบายด้วยภาษาธรรมดา มีเมนูคลิกให้เลือกแทนการจำคำสั่ง สำรองไฟล์ก่อนแก้ทุกครั้ง และทดสอบจริงก่อนส่งมอบงาน
+
+### พจนานุกรมคำศัพท์สั้นๆ (ภาษาคนทั่วไป)
+
+| คำศัพท์ | ความหมายแบบเข้าใจง่าย |
+|---|---|
+| **Agent (`@lead`, `@builder` ฯลฯ)** | บทบาทหน้าที่ของ AI ที่แยกกันชัดเจน เช่น คนวางแผน คนลงมือแก้ และคนตรวจงานที่ไม่แอบแก้ไฟล์เอง |
+| **Skill** | คู่มือขั้นตอนการทำงานย่อยที่ AI จะเปิดอ่านเฉพาะตอนต้องใช้จริง เพื่อไม่ให้กินความจำแชต |
+| **Hook (ฮุค)** | ยามเฝ้าอัตโนมัติที่ทำงานเบื้องหลังตามจังหวะสำคัญ (ตอนเปิดแชต, ก่อนแก้ไฟล์, หลังแก้ไฟล์) เพื่อคอยเตือนและกันพลาด |
+| **Checkpoint** | จุดเซฟความคืบหน้าสั้นๆ ที่บันทึกให้อัตโนมัติ (เก็บย้อนหลัง `15` ก้าว) เพื่อให้แชตใหม่จำงานต่อได้ทันที |
+| **Pre-Action Backup (เก็บสูงสุด `30` วัน)** | การก๊อปปี้ไฟล์ต้นฉบับเก็บไว้ในโฟลเดอร์ `backup/` ก่อน AI จะลงมือแก้ (ระบบลบไฟล์สำรองเก่าเกิน `30` วันอัตโนมัติ แต่ **ไม่เคยลบไฟล์ใน `artifacts/` อัตโนมัติ**) |
+| **`rollback` / `prune` / `inspect`** | คำสั่งเสริมใน `workflow_ops.py`: `rollback` ย้อนไฟล์กลับพร้อมตรวจ `SHA-256` (แสดงตัวอย่างก่อนเสมอ), `prune` ล้าง `backup/` เกิน 30 วัน, และ `inspect` รันด่านตรวจสุขภาพครบชุดในคำสั่งเดียว |
+| **Diff (ไฟล์ `.diff`)** | รายงานเปรียบเทียบก่อนแก้–หลังแก้ ที่แสดงเฉพาะบรรทัดที่เปลี่ยนจริง |
+| **Placeholder (`{{แบบนี้}}`)** | ช่องว่างสำหรับกรอกข้อมูลเฉพาะของโปรเจกต์คุณ เช่น ชื่อโปรเจกต์ โฟลเดอร์งาน หรือคำสั่งรัน |
+| **`/handoff` เทียบกับ `/compact`** | 2 วิธีจัดการเมื่อคุยกันยาว: **`/handoff`** ห่อสรุปงานไปเริ่มหน้าต่างแชตใหม่สะอาดๆ ส่วน **`/compact`** เป็นคำสั่งระดับแอป (พิมพ์ `/compact` แล้วกดปุ่ม `Enter`) เพื่อย่อข้อความเก่าในหน้าต่างเดิม |
+
+### โครงสร้างการทำงาน 6 ชั้น
+
+| ชั้นระบบ | ไฟล์ / โฟลเดอร์ | หน้าที่แบบเข้าใจง่าย |
+|---|---|---|
+| **1. กฎหลักประจำบ้าน** | [AGENTS.md](./AGENTS.md) | กติกาหลักที่แอปโหลดเสมอ ($\le 24\text{ KB}$): การเลือกภาษา, คำสั่งหลัก, ข้อห้ามเด็ดขาด, ทีม AI 4 ตำแหน่ง, และแนวทางปฏิบัติ `0–12` |
+| **2. กฎแยกตามประเภทงาน (`4` ไฟล์)** | [.agents/rules/rules.md](./.agents/rules/rules.md) | สารบัญนำทางให้ AI อ่านเฉพาะกฎที่ตรงกับงานตรงหน้า (`coding-and-safety.md`, `commands-and-tools.md`, `agents-and-handoff.md`) |
+| **3. ทีม AI เฉพาะทาง (`4` บทบาท)** | `.agents/agents/*.md` | แยกหน้าที่ชัด (`@lead`, `@builder`, `@verifier`, `@researcher`) ระหว่างวางแผน, ลงมือแก้, ตรวจ/เทสต์แบบอ่านอย่างเดียว, และค้นหาข้อมูล |
+| **4. คู่มือขั้นตอนตามงาน (`4` สกิล)** | `.agents/skills/*/SKILL.md` | คู่มือสั้นๆ ($\le 300$ บรรทัด) โหลดเฉพาะตอนเรียกใช้เพื่อประหยัดความจำแชต |
+| **5. ยามอัตโนมัติและคำสั่งช่วยงาน** | [.agents/hooks.json](./.agents/hooks.json), `.agents/scripts/*.py` | สคริปต์ Python `3.10+` มาตรฐาน (ไม่ต้องลงไลบรารีเพิ่ม) คอยเช็กภาษาครั้งแรก, บล็อกการแก้ไฟล์หากยังไม่ Backup, ตรวจสุขภาพระบบ, สร้าง Diff และทดสอบตัวเอง |
+| **6. คลังบันทึกและส่วนเสริม** | `.agents/ck/`, `artifacts/`, `backup/`, `.agents/workflows/`, `.agents/templates/` | จุดเซฟ 15 ก้าว, ประวัติการคุย/พิมพ์เขียว/Diff, แบ็กอัป, และเทมเพลตเสริมสำหรับงานขนานและ MCP *(งานตั้งเวลาใช้คำสั่งระบบ `/schedule` หรือ `/automation` ของแอปโดยตรง)* |
+
+### แยกสิ่งที่ระบบบังคับอัตโนมัติ เทียบกับกฎที่ AI ทำตาม (ความโปร่งใส 100%)
+
+| กลไก | ระดับการทำงาน | สิ่งที่เกิดขึ้นจริง |
+|---|---|---|
+| เพดาน `AGENTS.md` `24,000` bytes และการค้นหาไฟล์กฎ | **แอป Antigravity (อัตโนมัติ)** | หากเกิน 24 KB ระบบจะตัดท้ายออก และแอปจะเดินหา `AGENTS.md` ขึ้นไปจนถึงโฟลเดอร์บนสุดของ Workspace |
+| `SessionStart` เช็กภาษา, ความจำ และเตือนบั๊กค้าง (`hooks.json`) | **สคริปต์ฮุค (อัตโนมัติ)** | รัน `scripts/workflow_hooks.py session-start` (ทำงานจากโฟลเดอร์ `.agents/`) เพื่อตรวจว่ายังไม่ได้เลือกภาษาหรือไม่, โหลดจุดเซฟ/Handoff ล่าสุด, และเตือนบั๊กที่ค้างมา `3–7` วัน |
+| `PreToolUse` บังคับ Backup, กัน Git อันตราย และปกป้อง `artifacts/` | **สคริปต์ฮุค (อัตโนมัติ)** | บล็อก `edit_file`/`write_file` ถ้ายังไม่มี Backup ของวันนั้น, บล็อกการสร้าง Git Branch โดยพลการ (`checkout -b`, `switch -c`, `branch <name>`), บล็อกคำสั่ง Git ทำลายล้าง (`reset --hard`, `clean -f`, `checkout -- .`), บล็อกคำสั่งลบไฟล์ใน `artifacts/` อัตโนมัติ และตรวจรูปแบบคำสั่งต้องห้ามเพิ่มเติม |
+| `PostToolUse` ตรวจสุขภาพไฟล์เวิร์กโฟลว์ | **สคริปต์ฮุค (อัตโนมัติ)** | รัน `verify_workflow.audit_workspace()` หลังแก้ไฟล์เวิร์กโฟลว์ แล้วจดหรือเคลียร์ไฟล์เตือน `.agents/ck/last_alert.log` |
+| `Stop` ด่านเตือนก่อนจบงาน (`alert-stop-gate`, เปิดเลือกได้) | **สคริปต์ฮุค (อัตโนมัติเมื่อเปิดใช้)** | ปิดไว้เป็นค่าเริ่มต้น (`"enabled": false`) และมีตัวกันวนลูป (`continuationActive`) |
+| `verify_workflow.py` และ `test_workflow_ops_and_hooks.py` | **คำสั่งตรวจ (อัตโนมัติ)** | คืนค่าชัดเจน `Exit 0` (ผ่าน) หรือ `Exit 1` (มีจุดต้องแก้) |
+| การคัดกรองคำสั่งและเตือนลดประสิทธิภาพ, เมนูคลิก `/approve`, ใช้ของเดิมก่อนและแจ้งลบโค้ดซ้ำซ้อน, ห้าม Reward Hacking, หยุดปรึกษาเมื่อพลาดครบ 3 รอบ ($N \ge 3$) | **กติการะดับ Prompt** | กำกับผ่าน `AGENTS.md` และบทบาท AI โดยมีคุณคอยกดอนุมัติร่วมด้วย |
+| การเปลี่ยนโมเดล/ระดับ Effort แชตหลัก, เปิดหน้าต่างแชตใหม่ และพิมพ์คำสั่งระบบ (`/compact`, `/plan` ฯลฯ) | **ควบคุมผ่านหน้าจอแอปเท่านั้น** | AI กดปุ่มหน้าจอแอป, ปรับระดับ Effort แชตหลัก (แนะนำตั้งค่าเริ่มต้นที่ **`High`** และสลับเป็น **`Extra High`** ชั่วคราวเฉพาะงานวิเคราะห์หนัก), หรือรันคำสั่งระบบของ Antigravity แทนคุณไม่ได้ — ระบบจะเปิดเมนูคลิกให้ยืนยันก่อน รันคำสั่งเวิร์กโฟลว์ให้ทันที และบอกชัดเมื่อต้องพิมพ์คำสั่งระบบ (เช่น `/compact` แล้วกดปุ่ม `Enter`) หรือกดเปิดแชตใหม่ |
+
+---
+
+## 2. ความสามารถทั้งหมด (พร้อมเมนูคลิกช่วยเลือก)
+
+1. **เลือกภาษาตั้งแต่ครั้งแรก + ตอบด้วยภาษาเข้าใจง่าย:** เปิดแชตครั้งแรกขณะที่ `{{CHAT_AND_ARTIFACTS_LANGUAGE}}` ยังว่าง ระบบจะเด้งเมนูคลิกให้เลือกภาษา แล้วสั่ง `workflow_ops.py set-language --lang "<Language>"` (พร้อมสำรองไฟล์ให้อัตโนมัติ) โดยเก็บกติกาเบื้องหลังเป็นอังกฤษเพื่อประหยัดความจำ AI และคุยกับคุณด้วยภาษาธรรมดาที่คนไม่เขียนโค้ดก็เข้าใจได้
+2. **เมนูคลิกช่วยเลือกครบทุกจังหวะสำคัญ (`ask_question`):** ไม่ต้องท่องจำคำสั่ง เพราะ AI จะแสดงเมนูคลิกให้เลือกใน `4` สถานการณ์หลัก:
+   - **ตอนเลือกภาษาใช้งานครั้งแรก**
+   - **ตอนขออนุมัติแผน (`/approve`) และตอนเลือกทางเลือก (`Option A` / `Option B`)**
+   - **ตอนแชตเริ่มยาว (`10–12` รอบ):** เลือกได้ระหว่าง **`/handoff`** (สร้างแพ็กเกจย้ายไปหน้าต่างใหม่ทันที), **`/compact`** (ย่อประวัติเพื่อคุยต่อหน้าต่างเดิม), หรือทำต่อยังไม่บีบอัด
+   - **ตอน AI แนะนำคำสั่งอื่นๆ ที่เหมาะกับงาน** (เช่น `/vibe`, `/design`, `/test`, `/debug`, `/more-detail` หรือคำสั่งระบบอย่าง `/plan`, `/grill-me`) โดยบอกชัดว่าคำสั่งไหนคลิกแล้วรันต่อให้ทันที และคำสั่งไหนต้องพิมพ์ลงช่องแชตเอง
+3. **ตอบสั้นกระชับเป็นค่าเริ่มต้น ขยายละเอียดเฉพาะตอนจำเป็น:** คำถามทั่วไปจะได้คำตอบภาษาเข้าใจง่าย `3–5` ข้อ (`no-code / no-detail`) ไม่มีโค้ดรกตา และจะขยายรายละเอียดอัตโนมัติตอนวางแผน, แก้ไขไฟล์, หรือเมื่อสั่ง `/more-detail` พร้อมสรุปฟันธง **Action Recommendation Verdict** (ควรทำหรือไม่พร้อมเหตุผล) เฉพาะงานวิเคราะห์/ทดสอบก่อนตัดสินใจ
+4. **ดูแลความจำแชตไม่ให้ล้น (`/handoff` + คำสั่งระบบ `/compact` + ฟื้นความจำไว):** โหลดสกิลเฉพาะตอนจำเป็น อ่านไฟล์ใหญ่ทีละช่วง ($\le 300$ บรรทัด) และเมื่อกดเลือก `/handoff` ระบบจะสร้าง `.agents/ck/HANDOFF.md` + เก็บใน `artifacts/handoffs/` + ข้อความพร้อมวางในหน้าต่างใหม่ให้ `SessionStart` รับช่วงต่ออัตโนมัติ (หรือเลือกใช้คำสั่งระบบ `/compact` โดยพิมพ์ `/compact` ในช่องแชตแล้วกดปุ่ม `Enter` เพื่อย่อประวัติในหน้าต่างเดิม)
+5. **ปรับขนาดทีมอัตโนมัติ 3 ระดับ + Auto-Swarm 2 พูลที่ปลอดภัย:**
+   - **Tier 0 ในแชตเดียว:** งานแก้เล็กๆ 1–2 บรรทัด หรือถามตอบสั้น ($\le 3$ reads) บนโมเดลหน้าต่างแชตหลัก (แนะนำ Effort `High` เป็นค่าเริ่มต้น และสลับ `Extra High` ชั่วคราวเฉพาะงานวิเคราะห์หนัก)
+   - **Tier 1 ผู้ช่วยเดี่ยว (`invoke_subagent`):** งานเฉพาะทาง (`@researcher`, `@builder`, `@verifier`) หรือแก้ **`1–10` ไฟล์**
+   - **Tier 2 ทีมช่วยกันทำ (`swarm` / `run_workflow`):** งานแก้ **`>= 11` ไฟล์** (ไม่นับ `artifacts/`/`.agents/ck/`) หรือแยก **`>= 2` สายงานอิสระชัดเจน** จะเรียก `swarm` ตามที่กำหนดใน `plan-and-build/SKILL.md` บน **2 พูลโมเดล** (ใช้ **`Claude and GPT Models`** จนหมด `0%` ก่อน → สลับไป **`Gemini Models`** โดยเลือก `gemini-pro-orchestrator-neon` และ `gemini-4-neon-*` ก่อน และหยุด Auto-Swarm หากพูลสำรองเหลือต่ำกว่า `20%`; **ตัดพูล Argon ออกแล้ว**) หากในเครื่องมีไฟล์แก้ค้างที่ยังไม่ Commit จะใช้ `workspace:"inherit"` คู่กับการแบ่งไฟล์ไม่ซ้อนทับเพื่อกันงานค้างหาย และห้ามแก้โค้ดก่อน `/approve` เด็ดขาด
+6. **โค้ดสะอาด ห้าม Reward Hacking จัดเก็บปลอดภัย และเรียนรู้ถาวร:** สำรองไฟล์ (ลบของเก่าเกิน `30` วันอัตโนมัติ) + คำสั่ง `rollback` ตรวจ `SHA-256` + สร้าง `.diff` ได้แม้ไม่มี Git + คำสั่ง `inspect` ตรวจครบชุด; เอกสารใน `artifacts/` เป็นคลังอ้างอิงที่ผู้ใช้จัดการเอง (**ห้ามลบอัตโนมัติ** ป้องกันด้วยฮุค `PreToolUse` — หากพบเอกสารขัดแย้งกับระบบปัจจุบัน AI จะแจ้งเตือนพร้อมคำแนะนำ); สคริปต์ชั่วคราวใช้แล้วทิ้งให้เก็บในโฟลเดอร์ `scratch/` ประจำแชตของ Antigravity (ไม่เขียนลง `artifacts/scratch/` ในโปรเจกต์) ส่วนเครื่องมือใช้ซ้ำเก็บใน `artifacts/tools/`; **คัดกรองคำสั่งตั้งแต่รับเรื่อง** (เสนอวิธีที่ดีกว่าและแจ้งเตือนหากคำสั่งซ้ำซ้อน ขัดแย้ง หรือลดประสิทธิภาพ), **เน้นใช้ของเดิมก่อนสร้างใหม่ (Reuse-First / Consolidate)** พร้อมแจ้งแนะนำให้ลบทิ้งหากพบโค้ดซ้ำซ้อนหรือไม่จำเป็น, **ห้าม Reward Hacking โดยเด็ดขาด** (ห้ามเลี่ยงปัญหาหรือลบเงื่อนไขเทสต์เพื่อบังคับให้ดูเหมือนเสร็จ), แยก `@verifier` อ่านอย่างเดียว, Self-Mistake Governance, กฎ Zero In-Code Comments (`artifacts/comments/`), เตือนบั๊กค้าง `3–7` วัน, ค้านด้วยหลักฐาน 3 ส่วน, ท้าทายสมมติฐานเมื่อพลาด 2 รอบ ($N=2$), หยุดและแจ้งผู้ใช้ร่วมกันหาทางออกเมื่อพลาดครบ 3 รอบ ($N \ge 3$), และ `/compound` (หรือคำสั่งระบบ `/learn`)
+7. **เทมเพลตเสริมพร้อมใช้:** สคริปต์กระจายงานขนาน ([project_fanout.py](./.agents/workflows/project_fanout.py) + [workflow.json](./.agents/workflows/workflow.json)) และเทมเพลต MCP ([mcp_config.example.json](./.agents/templates/mcp_config.example.json)) *(งานตั้งเวลาใช้คำสั่งระบบ `/schedule` หรือ `/automation` ของ Antigravity โดยตรง)*
+
+---
+
+## 3. คู่มือคำสั่ง: ตารางลัดตามเป้าหมาย และรายการคำสั่งทั้งหมด
+
+### ตารางลัด — เลือกคำสั่งตามสิ่งที่อยากทำ
+
+| เป้าหมายของคุณ | คำสั่ง | วิธีใช้งาน |
+|---|---|---|
+| สั่งสร้างหรือปรับแก้ฟีเจอร์อย่างปลอดภัย | `/vibe <เป้าหมาย>` | พิมพ์ในแชต หรือคลิกเมื่อระบบเสนอ |
+| อยากดูแผนและทางเลือกก่อน (ยังไม่แก้ไฟล์) | `/design <หัวข้อ>` | พิมพ์ในแชต หรือคลิกเมื่อระบบเสนอ |
+| อนุมัติแผนให้ AI ลงมือทำ | `/approve` | คลิกปุ่ม **อนุมัติ** ในเมนู (หรือพิมพ์ `/approve`) |
+| อยากให้อธิบายแบบสั้นๆ ไม่มีศัพท์ยาก | `/concept <คำถาม>` | พิมพ์ในแชต (เป็นค่าเริ่มต้นของแชตอยู่แล้ว) |
+| อยากดูรายละเอียดไฟล์ โค้ด และผลเทสต์ทั้งหมด | `/more-detail` | พิมพ์ในแชต หรือคลิกเมื่อระบบเสนอ |
+| เจอข้อผิดพลาด อยากหาต้นตอจริง | `/debug <ปัญหา>` | พิมพ์ในแชต หรือคลิกเมื่อระบบเสนอ |
+| สั่งทดสอบจริง หรือตรวจความเรียบร้อยของงาน | `/test` หรือ `/audit` | พิมพ์ในแชต หรือคลิกเมื่อระบบเสนอ |
+| แชตยาวแล้ว อยากย้ายไปหน้าต่างใหม่ | `/handoff` | คลิก **`/handoff`** ในเมนู (หรือพิมพ์ `/handoff`) |
+| แชตยาวแล้ว แต่อยากย่อประวัติทำต่อหน้าต่างเดิม | `/compact` | พิมพ์ `/compact` ลงในช่องแชตแล้วกดปุ่ม `Enter` |
+| ย้อนไฟล์กลับจาก Backup หรือล้าง Backup เก่าเกิน 30 วัน | `workflow_ops.py rollback` / `prune` | แสดงตัวอย่างก่อน (`dry-run`) แล้วค่อยใส่ `--apply` |
+| ตรวจสุขภาพเวิร์กโฟลว์และเทสต์ครบชุดในคำสั่งเดียว | `workflow_ops.py inspect --mode quick` | รันตรวจโครงสร้าง + เทสต์ตัวเอง (+ `--tool` ที่ระบุ) |
+| ให้ AI ช่วยถามทีละข้อเพื่อเคลียร์ไอเดีย | `/grill-me` | พิมพ์ `/grill-me` ลงในช่องแชตแล้วกดปุ่ม `Enter` |
+
+### A. คำสั่งหลักของแอป Antigravity (Native Slash Commands)
+*(พิมพ์ตรงในช่องแชตของ Antigravity — เอเจนต์สั่งรันแทนระดับ UI ไม่ได้)*
+
+| คำสั่ง | หน้าที่แบบเข้าใจง่าย |
+|---|---|
+| `/plan` | ให้ AI วางแผนละเอียดทีละขั้นตอนก่อนลงมือทำ |
+| `/compact` | พิมพ์ `/compact` ในช่องแชตแล้วกดปุ่ม `Enter` เพื่อย่อประวัติการคุยในหน้าต่างเดิมและคืนพื้นที่ความจำแชต |
+| `/goal` | สั่งงานใหญ่ให้ AI ทำต่อเนื่องจนกว่าจะเสร็จสมบูรณ์ |
+| `/schedule` | ตั้งตัวจับเวลาหรือการแจ้งเตือนซ้ำในเซสชันนี้ |
+| `/automation` | ตัวช่วยสร้างงานตั้งเวลาอัตโนมัติเบื้องหลัง |
+| `/browser` | เปิดเว็บไซต์หรือเว็บแอปในเบราว์เซอร์เพื่อดูและโต้ตอบจริง |
+| `/grill-me` | ให้ AI สัมภาษณ์ทีละประเด็นเพื่อช่วยเคลียร์ไอเดียที่ยังไม่ชัด |
+| `/teamwork` | ระดมทีม AI ทำงานพร้อมกันสำหรับงานขนาดใหญ่ |
+| `/learn` | ให้ AI จดจำวิธีแก้หรือความชอบของคุณไว้ใช้ครั้งต่อไป |
+| `/boost` | เปิดโหมดคิดเชิงลึกหลายมุมมองและการตรวจรับเข้มข้น |
+| `/plugin` | จัดการ เปิด/ปิด ติดตั้ง หรือสร้าง Plugin |
+
+### B. คำสั่งลัดของเวิร์กโฟลว์ในแชต (Prompt Action Triggers)
+*(ควบคุมโดย `AGENTS.md` และ `.agents/skills/` — คลิกเลือกจากเมนูแล้ว AI รันต่อให้ทันที)*
+
+| คำสั่ง | ผู้รับผิดชอบ | สิ่งที่เกิดขึ้น |
+|---|---|---|
+| `/vibe <เป้าหมาย>` | `@lead` (`plan-and-build`) | ทำงานครบวงจร: ประเมินขนาดงาน → วางแผน → คลิก `/approve` → สำรองไฟล์ → ลงมือแก้ → ทดสอบ → สรุปผล |
+| `/design <หัวข้อ>` | `@lead` (`plan-and-build`) | ทำพิมพ์เขียว (`artifacts/blueprints/` พร้อมขั้น `U1, U2...` และแผนย้อนกลับ) โดยยังไม่แก้โค้ด |
+| `/approve [Option]` | `@lead` (`plan-and-build`) | อนุมัติให้ `@builder` ลงมือแก้ไฟล์ตามแผนที่ตกลงไว้ |
+| `/code` | `@builder` (`plan-and-build`) | สำรองไฟล์และลงมือแก้เฉพาะจุดที่อนุมัติให้น้อยและสะอาดที่สุด |
+| `/simplify` | `@builder` (`plan-and-build`) | เก็บกวาดงานที่เพิ่งแก้ (ตัดส่วนเกิน ย้ายโน้ตไป `artifacts/comments/`) โดยไม่ทำให้เทสต์เดิมพัง |
+| `/test` | `@verifier` (`verify-and-debug`) | รันการทดสอบจริงและรายงานจำนวนผ่าน/ตก, Exit Code และขอบเขตที่ยังไม่ได้ทดสอบตามความจริง |
+| `/debug <ปัญหา>` | `@verifier` (`verify-and-debug`) | สืบสวนหาต้นตอจริงทีละขั้น ท้าทายสมมติฐานเมื่อพลาด 2 รอบ ($N=2$) และหยุดอธิบายเมื่อครบ 3 รอบ ($N \ge 3$) |
+| `/audit` | `@verifier` (`verify-and-debug`) | ตรวจ Diff, จุดเรียกใช้ทั้งหมด และเกราะความปลอดภัยแบบอ่านอย่างเดียว |
+| `/finalize` | `@lead` (`plan-and-build`) | ตรวจรับตามเกณฑ์ทีละข้อ, สร้าง `.diff`, ประเมิน `/compound` และบันทึกประวัติ |
+| `/compound` | `@lead` (`verify-and-debug`) | แปลงบทเรียนจากบั๊กใหญ่เป็นตัวป้องกันถาวร (`Test/Lint -> Rule -> Solution Doc`) |
+| `/ck` | `@lead` (`workflow-ops`) | บันทึกหรือดูสถานะจุดเซฟ 15 ก้าวใน `.agents/ck/` |
+| `/handoff` | `@lead` (`workflow-ops`) | เสนอผ่านเมนูคลิกคู่กับคำสั่งระบบ `/compact` *(พิมพ์ `/compact` แล้วกด `Enter`)*: สร้าง `.agents/ck/HANDOFF.md`, เก็บใน `artifacts/handoffs/`, ตั้ง `HANDOFF_READY` ให้หน้าต่างใหม่รับช่วงต่อ และแสดงข้อความพร้อมคัดลอกวาง |
+| `/concept`, `/no-code`, `/no-detail` | `@lead` (`AGENTS.md` §0) | บังคับตอบสั้น `3–5` ข้อภาษาธรรมดา งดโค้ดและรายชื่อไฟล์ที่ไม่ได้แก้ |
+| `/more-detail` | `@lead` (`AGENTS.md` §0) | ขยายคำตอบเต็มรูปแบบครบทุกไฟล์ บรรทัด โค้ด และผลคำสั่ง |
+| `/refactor-agents` | `@lead` (`workflow-ops`) | ตรวจและปรับปรุงไฟล์ `AGENTS.md` กับ `.agents/` ให้กระชับ ตรงพูล 2 พูล และผ่านเกณฑ์ |
+
+### C. การเรียกบทบาททีม AI (`@role`) และตารางโมเดล Swarm (`2` พูล)
+
+| บทบาท | พูลหลัก Swarm (`Claude and GPT Models`) | พูลสำรอง Swarm (`Gemini Models`) | โมเดล Tier 1 | แก้ไฟล์ได้ไหม? | สิทธิ์คำสั่ง | เหมาะกับงานแบบใด |
+|---|---|---|---|---|---|---|
+| **Tier 0 (แชตหลัก)** | ใช้โมเดลจากเมนูบนหน้าจอแอป *(ค่าเริ่มต้น `High`; งานวิเคราะห์หนักสลับ `Extra High`)* | ใช้โมเดลจากเมนูบนหน้าจอแอป | — | หัวหน้างาน | — | แก้ `1–2` บรรทัด, อ่าน `<= 3` ไฟล์, ถามตอบ `/concept` |
+| **`@lead`** | `claude-opus-5-5-high` *(หรือ `claude-sonnet-5-5-high`)* | `gemini-pro-orchestrator-neon` / `gemini-4-neon-xhigh` | `pro` | ได้ (หัวหน้างาน) | `auto` | วางแผน, เช็กความขัดแย้ง, แสดงเมนูคลิก `/approve`, และสรุปงาน |
+| **`@builder`** | `claude-sonnet-5-5-medium` *(งานซับซ้อน/ระบบหลัก → `high`)* | `gemini-4-neon-medium` → `high` / `gemini-4-hydrogen-medium` | `flash` | ได้ (เฉพาะที่อนุมัติ) | `auto` | สำรองไฟล์และแก้ไขงานตามแผนอย่างสะอาด + `/simplify` |
+| **`@verifier`** | `gpt-oss-120b-medium` *(สืบสาเหตุลึก/Diff สำคัญ → `claude-sonnet-5-5-high`; ออดิทเสี่ยงสูง → `claude-opus-5-5-high`)* | `gemini-4-neon-low` → `high` / `gemini-4-hydrogen-low` | `flash` | **ไม่ได้ (อ่านอย่างเดียว)** | `sandbox` | รันเทสต์จริง, สืบสวนบั๊ก, และตรวจ Diff โดยไม่แอบแก้ไฟล์ |
+| **`@researcher`** | `gpt-oss-120b-medium` *(งานค้นข้ามหลายโมดูล → `claude-sonnet-5-5-low`)* | `gemini-4-neon-low` / `gemini-4-hydrogen-low` | `flash_lite` | **ไม่ได้ (อ่านอย่างเดียว)** | `off` | ค้นหาไฟล์, จุดเรียกใช้, และเอกสารอย่างรวดเร็วประหยัดโควตา |
+
+*(กฎ 2 พูล Swarm: ใช้ **`Claude and GPT Models`** ให้หมด `0%` ก่อนสลับไป **`Gemini Models`** พร้อมปรับ Auto Effort ตามความซับซ้อน และหยุด Auto-Swarm หากพูลสำรองเหลือ `< 20%`)*
+
+### D. คำสั่ง Python ช่วยงานที่ติดมากับชุดนี้
+*(รันจากโฟลเดอร์หลักของโปรเจกต์; บน Mac/Linux ที่ไม่มี `python` ให้ใช้ `python3`)*
+
+| คำสั่ง | หน้าที่แบบเข้าใจง่าย |
+|---|---|
+| `python .agents/scripts/workflow_ops.py set-language --lang "<Language>"` | ตั้งค่าภาษาคุยและ `artifacts/` ครบทุกไฟล์เวิร์กโฟลว์ (สำรองไฟล์ให้อัตโนมัติ) |
+| `python .agents/scripts/workflow_ops.py check-placeholders` | แสดงรายการช่องว่าง `{{PLACEHOLDER}}` ที่ยังไม่ได้เติมพร้อมไฟล์และเลขบรรทัด |
+| `python .agents/scripts/workflow_ops.py check-placeholders --fail-on-found` | สแกนช่องว่างพร้อมคืน `Exit 1` หากยังเติมไม่ครบ |
+| `python .agents/scripts/workflow_ops.py backup --topic "<slug>" <files...>` | สำรองไฟล์ก่อนแก้ลง `backup/` พร้อมรหัสตรวจสอบ `SHA-256` (ลบไฟล์สำรองเก่าเกิน `30` วันอัตโนมัติ) |
+| `python .agents/scripts/workflow_ops.py diff --output "artifacts/diffs/YYYY-MM-DD/<slug>.diff"` | สร้างไฟล์ `.diff` เทียบก่อนแก้–หลังแก้ (ใช้งานได้แม้ไม่มี Git) |
+| `python .agents/scripts/workflow_ops.py rollback --backup "<dir>" [--apply]` | แสดงตัวอย่าง (`dry-run`) หรือใส่ `--apply` เพื่อย้อนไฟล์กลับพร้อมตรวจ `SHA-256` และลบไฟล์ใหม่ที่บันทึกเป็น `absent` |
+| `python .agents/scripts/workflow_ops.py prune --keep-days 30 [--apply]` | แสดงตัวอย่าง (`dry-run`) หรือใส่ `--apply` เพื่อลบ `backup/` ที่เก่าเกิน `30` วัน (**ไม่แตะ `artifacts/`**) |
+| `python .agents/scripts/workflow_ops.py inspect --mode quick` | รันด่านตรวจสุขภาพรวม (`quick` / `full` / `tools-only` พร้อม `--tool`, `--fail-fast`, `--json`, `--report`) |
+| `python .agents/scripts/workflow_ops.py log-turn --title "<t>" --summary "<s>"` | บันทึกประวัติประจำวันและอัปเดตจุดเซฟ 15 ก้าว |
+| `python .agents/scripts/workflow_ops.py handoff --objective "<obj>"` | สร้างชุดส่งมอบงานข้ามหน้าต่างแชต (`.agents/ck/HANDOFF.md` + `artifacts/handoffs/`) |
+| `python .agents/scripts/verify_workflow.py` | ตรวจสุขภาพไฟล์กฎ, เอเจนต์, สกิล, ฮุค, ลิงก์ และรหัสอักษร (`Exit 0` = ปกติ) |
+| `python .agents/scripts/verify_workflow.py --root "<path>"` | รันตรวจสุขภาพให้โฟลเดอร์โปรเจกต์อื่น |
+| `python -m unittest discover -s .agents/scripts -p "test_*.py" -v` | รันชุดทดสอบตัวเองในโฟลเดอร์ชั่วคราว (ไม่แตะไฟล์งานจริง) |
+| `python .agents/scripts/workflow_hooks.py <session-start\|pre-tool\|post-tool\|stop>` | ตัวรันฮุคอัตโนมัติที่ `.agents/hooks.json` เรียกใช้ |
+
+### E. คำสั่งเฉพาะโปรเจกต์ที่ต้องเติมใน `AGENTS.md`
+
+| Placeholder | สิ่งที่ต้องเติม |
+|---|---|
+| `{{INSTALL_COMMAND}}` | คำสั่งติดตั้งแพ็กเกจ (เช่น `pip install -r requirements.txt`, `npm ci`) |
+| `{{RUN_COMMAND}}` | คำสั่งเปิดรันแอปในเครื่อง (เช่น `npm run dev`, `python main.py`) |
+| `{{BUILD_COMMAND}}` | คำสั่ง Build/Compile (เช่น `npm run build` หรือใส่ `N/A` ถ้าไม่มี) |
+| `{{TEST_COMMAND}}` | คำสั่งรันชุดทดสอบหลัก (เช่น `python -m unittest discover -s tests`, `npm test`) |
+| `{{LINT_COMMAND}}` | คำสั่งตรวจคุณภาพโค้ด (เช่น `ruff check .`, `npm run lint`) |
+
+---
+
+## 4. ตัวอย่างการใช้งานจริงตั้งแต่เปิดแชตจนจบงาน
+
+1. **เปิดแชต (ตั้งค่าภาษาครั้งแรก & โหลดความจำอัตโนมัติ):**
+   - *เปิดใช้ครั้งแรก:* `SessionStart` ตรวจพบว่ายังไม่ได้เลือกภาษา แล้วเปิดเมนูคลิกให้คุณเลือกทันที เมื่อคลิกเลือก AI จะบันทึกให้ครบทุกไฟล์อัตโนมัติ
+   - *รอบต่อๆ ไป:* `SessionStart` โหลดจุดเซฟล่าสุด (หรือ `.agents/ck/HANDOFF.md` ถ้าย้ายมาจากแชตก่อนหน้า) และแจ้งเตือนหากมีบั๊กค้างอยู่ `3–7` วัน
+2. **ถามหรือสั่งงาน:** ถามคำถามทั่วไปจะได้คำตอบภาษาง่าย `3–5` ข้อ หรือพิมพ์ `/vibe <สิ่งที่อยากทำ>` เพื่อเริ่มงาน
+3. **ดูแผนและคลิกอนุมัติ:** `@lead` เช็กไฟล์จริง หาจุดขัดแย้ง สรุปแผนและเกณฑ์ตรวจรับด้วยภาษาเข้าใจง่าย แล้วเปิดเมนูคลิก **อนุมัติ / ยกเลิก** (หรือ **Option A / Option B**)
+4. **สำรองและลงมือทำ:** หลังคุณคลิกอนุมัติ `@builder` สำรองไฟล์ก่อน แล้วลงมือแก้แบบกระชับ ย้ายโน้ตที่ไม่จำเป็นออกจากโค้ดไปเก็บใน `artifacts/comments/` และตรวจไวยากรณ์เบื้องต้น
+5. **ทดสอบและตรวจรับจริง:** `@verifier` รันเทสต์จริงและตรวจ Diff แบบอ่านอย่างเดียว หากเจอบั๊กเล็กในขอบเขตเดิม `@lead` สั่งแก้ต่อได้ทันที (และหยุดเมื่อพลาดครบ `3` รอบ)
+6. **สรุปงานและดูแลแชตยาว:** `@lead` สรุป `3` ส่วน *(สิ่งที่เกิดขึ้น, สิ่งที่แก้ไข, สิ่งที่ต้องทำต่อ)* พร้อมลิงก์ไฟล์และ `.diff` และเมื่อคุยครบ `10–12` รอบ เมนูคลิกจะเด้งให้เลือกระหว่าง **`/handoff`** (ย้ายหน้าต่างใหม่) หรือคำสั่งระบบ **`/compact`** (พิมพ์ `/compact` ในช่องแชตแล้วกดปุ่ม `Enter` เพื่อย่อประวัติในหน้าต่างเดิม)
+
+---
+
+## 5. คู่มือเริ่มต้นสำหรับโปรเจกต์ใหม่: ต้องมีอะไร • ต้องเตรียมอะไร • ต้องทำอะไร
+
+### 5.1 สิ่งที่โปรเจกต์ใหม่ "ต้องมี" (Prerequisites)
+
+| สิ่งที่ต้องมี | ความจำเป็น | รายละเอียดแบบเข้าใจง่าย |
+|---|---|---|
+| **1. แอป Antigravity** | **จำเป็น** | Antigravity 2.0, Antigravity IDE หรือ CLI (`agy`) ที่รองรับ `AGENTS.md` และ `.agents/` |
+| **2. Python 3.10+** | **จำเป็น** | Python 3.10 ขึ้นไป (`python` บน Windows; `python3` บน Mac/Linux) **ไม่ต้องลงไลบรารีเสริมใดๆ** |
+| **3. โฟลเดอร์โปรเจกต์ชัดเจน** | **จำเป็น** | โฟลเดอร์หลักที่แยกโค้ด (`{{SRC_DIR}}`) และชุดทดสอบ (`{{TEST_DIR}}`) ออกจาก `.agents/`, `artifacts/`, และ `backup/` |
+| **4. คำสั่งรันเทสต์ / ตรวจโค้ด** | **แนะนำอย่างยิ่ง** | คำสั่งรันเทสต์หรือ Linter อย่างน้อย 1 คำสั่ง เพื่อให้ `@verifier` ยืนยันผลได้จริง |
+| **5. Git + `.gitignore`** | **มีจะดีมาก (ไม่บังคับ)** | ช่วยเก็บประวัติโค้ด แต่ถ้าไม่มี Git ระบบ Backup และ `.diff` ก็ทำงานแทนได้; ควรเพิ่ม `backup/`, `.agents/ck/last_alert.log`, และ `.env` ลง `.gitignore` (ไฟล์ชั่วคราวใช้โฟลเดอร์ `scratch/` ประจำแชตของ Antigravity ไม่เขียนลง `artifacts/scratch/`) |
+
+### 5.2 สิ่งที่โปรเจกต์ใหม่ "ต้องเตรียม" (Checklist ครบทั้ง `30` Placeholders)
+
+เตรียมข้อมูล 6 หมวดด้านล่างให้พร้อม ทุกรายการตรงกับ **`{{PLACEHOLDERS}}` ทั้ง `30` ตัว** ที่คำสั่ง `workflow_ops.py check-placeholders` ตรวจสอบได้จริง:
+
+#### หมวด 1 — ตัวตนโปรเจกต์และภาษา (`3` ตัว)
+| Placeholder | สิ่งที่ต้องเตรียม | ตัวอย่าง | ไฟล์หลักที่ใช้ |
+|---|---|---|---|
+| `{{PROJECT_NAME}}` | ชื่อโปรเจกต์ | `Acme Billing API` | `AGENTS.md`, `rules.md`, `lead.md`, `verifier.md`, `project-tasks`, `context.json`, templates |
+| `{{PROJECT_OBJECTIVE}}` | เป้าหมายหลักของโปรเจกต์ 1–2 ประโยค | `Build a reliable invoice API that never double-charges` | `AGENTS.md`, `project-tasks`, `project_fanout.py` |
+| `{{CHAT_AND_ARTIFACTS_LANGUAGE}}` | ภาษาที่ใช้คุยและบันทึกเอกสาร *(เลือกผ่านเมนูตอนเปิดครั้งแรกหรือคำสั่ง `set-language` ได้)* | `Thai` หรือ `English` | `AGENTS.md`, `lead.md`, `agents-and-handoff.md`, `coding-and-safety.md`, `workflow-ops`, `artifacts/README.md` |
+
+#### หมวด 2 — เทคโนโลยี โฟลเดอร์หลัก และไฟล์สำคัญ (`6` ตัว)
+| Placeholder | สิ่งที่ต้องเตรียม | ตัวอย่าง | ไฟล์หลักที่ใช้ |
+|---|---|---|---|
+| `{{TECH_STACK}}` | ภาษา เฟรมเวิร์ก และฐานข้อมูล | `Python 3.12, FastAPI, PostgreSQL, React 19` | `AGENTS.md`, `project-tasks` |
+| `{{SRC_DIR}}` | โฟลเดอร์ซอร์สโค้ดหลัก *(เติมใน `workflow_hooks.py` แล้วระบบจะเปิดเกราะบังคับ Backup ให้ทันที)* | `src/` | `AGENTS.md`, `project-tasks`, `workflow_hooks.py` |
+| `{{TEST_DIR}}` | โฟลเดอร์ชุดทดสอบ | `tests/` | `AGENTS.md`, `project-tasks`, `verify-and-debug` |
+| `{{PROTECTED_PATHS}}` | โฟลเดอร์/ไฟล์ที่ต้อง Backup และขอ `/approve` ก่อนแก้ | `src/, config/, AGENTS.md, .agents/` | `AGENTS.md`, `coding-and-safety.md` |
+| `{{HIGH_BLAST_RADIUS_MODULES}}` | ไฟล์หัวใจสำคัญที่แก้แล้วกระทบทั้งระบบ | `src/config.py, src/auth/jwt.py, src/db/schema.sql` | `coding-and-safety.md`, `project-tasks` |
+| `{{NAMING_CONVENTIONS}}` | รูปแบบการตั้งชื่อไฟล์และโค้ด | `Python snake_case/PascalCase; TS camelCase/PascalCase` | `AGENTS.md` |
+
+#### หมวด 3 — คำสั่งรัน บิลด์ เทสต์ และตรวจโค้ด (`5` ตัว)
+| Placeholder | สิ่งที่ต้องเตรียม | ตัวอย่าง | ไฟล์หลักที่ใช้ |
+|---|---|---|---|
+| `{{INSTALL_COMMAND}}` | คำสั่งติดตั้งแพ็กเกจ | `pip install -r requirements.txt` หรือ `npm ci` | `AGENTS.md`, `project-tasks` |
+| `{{RUN_COMMAND}}` | คำสั่งเปิดรันแอปในเครื่อง | `uvicorn src.main:app --reload` หรือ `npm run dev` | `AGENTS.md`, `project-tasks` |
+| `{{BUILD_COMMAND}}` | คำสั่ง Build (ใส่ `N/A` ถ้าไม่มี) | `npm run build` หรือ `N/A` | `AGENTS.md`, `builder.md`, `project-tasks` |
+| `{{TEST_COMMAND}}` | คำสั่งรันชุดทดสอบหลัก | `python -m unittest discover -s tests` หรือ `npm test` | `AGENTS.md`, `verifier.md`, `project-tasks`, `verify-and-debug` |
+| `{{LINT_COMMAND}}` | คำสั่งตรวจคุณภาพโค้ด | `ruff check .` หรือ `npm run lint` | `AGENTS.md`, `builder.md`, `verifier.md`, `project-tasks`, `verify-and-debug` |
+
+#### หมวด 4 — งานหลักและเกณฑ์ตรวจผ่าน (`9` ตัว)
+| กลุ่ม Placeholder | สิ่งที่ต้องเตรียม | ตัวอย่าง | ไฟล์หลักที่ใช้ |
+|---|---|---|---|
+| `{{TASK_1_NAME}}`, `{{TASK_1_OBJECTIVE}}`, `{{TASK_1_ACCEPTANCE}}` | งานสำคัญอันดับ 1, เป้าหมาย และวิธีพิสูจน์ว่าผ่าน | `Auth API` / `เพิ่มระบบล็อกอิน` / `เทสต์ 12 ข้อผ่านครบ + ปฏิเสธโทเคนปลอม` | `AGENTS.md`, `project-tasks` |
+| `{{TASK_2_NAME}}`, `{{TASK_2_OBJECTIVE}}`, `{{TASK_2_ACCEPTANCE}}` | งานสำคัญอันดับ 2, เป้าหมาย และวิธีพิสูจน์ว่าผ่าน | `Billing Webhook` / `ส่งซ้ำปลอดภัย` / `คำขอซ้ำไม่หักเงินเบิ้ล` | `AGENTS.md`, `project-tasks` |
+| `{{TASK_3_NAME}}`, `{{TASK_3_OBJECTIVE}}`, `{{TASK_3_ACCEPTANCE}}` | งานสำคัญอันดับ 3, เป้าหมาย และวิธีพิสูจน์ว่าผ่าน | `Logging` / `เก็บ Log อ่านง่าย` / `รันทดสอบไม่มีแครช` | `AGENTS.md`, `project-tasks` |
+
+#### หมวด 5 — ข้อห้ามเฉพาะโปรเจกต์และคำสั่งที่ต้องบล็อก (`3` ตัว)
+| Placeholder | สิ่งที่ต้องเตรียม | ตัวอย่าง | ไฟล์หลักที่ใช้ |
+|---|---|---|---|
+| `{{DOMAIN_CONSTRAINTS}}` | ข้อห้ามสำคัญของธุรกิจหรือระบบ | `ห้ามยิงคำขอไประบบตัดเงินจริงตอนทดสอบ` | `AGENTS.md`, `coding-and-safety.md`, `project-tasks` |
+| `{{NEVER_CUT_LIST}}` | ระบบป้องกันที่ห้ามลบหรือลดความเข้มงวด | `Input validation, Auth checks, DB transaction guards, Existing tests` | `AGENTS.md`, `coding-and-safety.md`, `verifier.md`, `project-tasks`, `verify-and-debug` |
+| `{{FORBIDDEN_COMMAND_REGEX}}` | รูปแบบคำสั่งอันตรายให้ฮุคบล็อก (ใส่ `""` ถ้าไม่ใช้) | `\brm\s+-rf\s+/` | `.agents/scripts/workflow_hooks.py` |
+
+#### หมวด 6 — เทมเพลตเสริม (กรอกเฉพาะเมื่อต้องการใช้ — `4` ตัว)
+| Placeholder | สิ่งที่ต้องเตรียม | ตัวอย่าง | ไฟล์หลักที่ใช้ |
+|---|---|---|---|
+| `{{WORKFLOW_TARGET_GLOB}}` | รูปแบบไฟล์เริ่มต้นสำหรับสคริปต์ตรวจขนาน `run_workflow` | `src/**/*.py` | `.agents/workflows/project_fanout.py` |
+| `{{MCP_SERVER_NAME}}`, `{{MCP_STDIO_COMMAND}}`, `{{MCP_HTTP_URL}}` | ชื่อและที่อยู่เซิร์ฟเวอร์ MCP (กรอกเมื่อเปิดใช้ MCP) | `db-tools`, `sqlite-mcp-server`, `https://mcp.example.com/mcp` | `.agents/templates/mcp_config.example.json` |
+
+### 5.3 สิ่งที่โปรเจกต์ใหม่ "ต้องทำ" ทีละขั้น
+
+1. **ติดตั้งอัตโนมัติลงโฟลเดอร์โปรเจกต์ของคุณ (ไม่ต้องติดตั้ง Git หรือก๊อปปี้ไฟล์เอง):**
+   เปิด **โฟลเดอร์หลักของโปรเจกต์คุณ** ในแอป **Antigravity** แล้วคัดลอกข้อความด้านล่างไปวางในช่องแชต:
+   ```text
+   ช่วยติดตั้ง Antigravity Agent Workflow ลงในโฟลเดอร์โปรเจกต์นี้โดยรันตัวติดตั้งจาก https://raw.githubusercontent.com/strongerea-ops/Antigravity-Agent-Workflow-with-Auto-Swarm/main/install.py (ห้ามเขียนทับ README.md, LICENSE หรือ .git เดิมของฉัน) เมื่อติดตั้งเสร็จแล้วให้รันตรวจสุขภาพระบบ และช่วยพาฉันเลือกภาษาและกรอกข้อมูลโปรเจกต์ทีละขั้น
+   ```
+   *(สะดวกใช้ Terminal? รัน `irm https://raw.githubusercontent.com/strongerea-ops/Antigravity-Agent-Workflow-with-Auto-Swarm/main/install.py | python` บน Windows PowerShell หรือ `curl -fsSL https://raw.githubusercontent.com/strongerea-ops/Antigravity-Agent-Workflow-with-Auto-Swarm/main/install.py | python3` บน macOS/Linux ตัวติดตั้งจะคัดลอก `AGENTS.md`, `.agents/`, `artifacts/`, และ `MANUAL_*.md` โดยไม่ทับ `README.md`/`.git` ของคุณ, เติม `backup/`, `.agents/ck/last_alert.log`, `.env` ลง `.gitignore`, ปรับ `python3` ใน `.agents/hooks.json` บน Mac/Linux ให้อัตโนมัติ, และรัน `verify_workflow.py` ให้ทันที)*
+2. **ตรวจ Python บนเครื่อง (เฉพาะกรณีติดตั้งเองแบบ Manual):** รัน `python --version` (`3.10+`) บน Mac/Linux ที่มีเฉพาะ `python3` ให้แก้ `python` ใน [.agents/hooks.json](./.agents/hooks.json) เป็น `python3` โดยคง `scripts/workflow_hooks.py` ไว้เหมือนเดิม
+3. **เลือกภาษาและเติมช่องว่างที่เหลือ:**
+   ```bash
+   python .agents/scripts/workflow_ops.py set-language --lang "Thai"   # หรือคลิกเลือกจากเมนูตอนเปิดแชตครั้งแรก
+   python .agents/scripts/workflow_ops.py check-placeholders
+   ```
+   เติมข้อมูลลง [AGENTS.md](./AGENTS.md), `.agents/rules/*.md`, [.agents/skills/project-tasks/SKILL.md](./.agents/skills/project-tasks/SKILL.md), เอเจนต์/สกิล, [.agents/scripts/workflow_hooks.py](./.agents/scripts/workflow_hooks.py), [.agents/ck/context.json](./.agents/ck/context.json), และ [artifacts/README.md](./artifacts/README.md) (ลบ `.agents/templates/*` ออกได้หากยังไม่ใช้ MCP เพื่อให้ `--fail-on-found` ผ่าน `Exit 0`)
+4. **รันตัวตรวจสุขภาพรวมและชุดทดสอบ (ควรได้ `Exit 0` ทั้งหมด):**
+   ```bash
+   python .agents/scripts/workflow_ops.py check-placeholders --fail-on-found
+   python .agents/scripts/workflow_ops.py inspect --mode quick
+   ```
+   *(หรือรันแยกด้วย `verify_workflow.py` และ `python -m unittest discover -s .agents/scripts -p "test_*.py" -v` ก็ได้)*
+5. **เปิดด่านกันจบงานเมื่อมี Alert (ทางเลือก):** เปลี่ยน `"enabled": false` เป็น `true` ที่ `"alert-stop-gate"` ใน [.agents/hooks.json](./.agents/hooks.json)
+6. **ทดลองใช้งานรอบแรก:**
+   - เปิดโปรเจกต์ใน Antigravity ยืนยันว่าเริ่มต้นได้เรียบร้อยไม่มี Error
+   - ลองถาม *"อธิบายโครงสร้างของโปรเจกต์นี้ให้เข้าใจง่ายๆ"* เพื่อตรวจการตอบสั้น `3–5` ข้อในภาษาที่เลือก
+   - ลองสั่งงานเล็ก 1 ชิ้นด้วย `/vibe` → คลิกอนุมัติ → `/finalize` เพื่อเช็กว่าได้ Backup, ผลเทสต์จริง, `.diff` และบันทึกประวัติครบ
+7. **ขยายทีมเมื่อโปรเจกต์ใหญ่ขึ้น (เน้นกระชับ ไม่เพิ่มบทบาทซ้ำซ้อน):** เริ่มจากทีมเล็ก `4` บทบาทเพื่อประหยัด Token และค่อยเพิ่มเฉพาะเมื่อจำเป็น:
+   - เพิ่ม **`@architect`** (`pro` / `claude-opus-5-5-high` → `gemini-4-neon-xhigh`) เมื่อระบบมีหลายส่วนซับซ้อน
+   - แยก **`@verifier`** เป็น **`@tester`** (`flash` / `gpt-oss-120b-medium` → `gemini-4-neon-low`) และ **`@reviewer`** (`flash` / `claude-sonnet-5-5-medium` ขยายเป็น `claude-opus-5-5-high` ในงานระบบหลัก โดยรวมทั้งการตรวจ Diff และหลักฐานเชิงประจักษ์ไว้ที่ `@reviewer` โดยไม่ต้องแยกบทบาทซ้ำซ้อน)
+   - เพิ่ม **`@risk-guardian`** (`pro`, อ่านอย่างเดียว + สิทธิ์ยับยั้ง / `claude-opus-5-5-high` → `gemini-4-neon-xhigh`) สำหรับงานการเงิน ความปลอดภัย หรือความปลอดภัยชีวิต และเพิ่ม **`@frontend-specialist`** / **`@docs-specialist`** เฉพาะเมื่อมีงาน UI หรือเอกสารมาก
+   - หลังเพิ่มไฟล์ `.agents/agents/<name>.md` ให้อัปเดตตาราง 2 พูลและจำนวนเอเจนต์ใน `AGENTS.md` แล้วรัน `python .agents/scripts/workflow_ops.py inspect --mode quick` (`Exit 0`)
+
+---
+
+## 6. วิธีปรับแต่งเวิร์กโฟลว์: เพิ่ม Agent, กฎ, ข้อห้าม และ Skill (+ แนะนำเปิด Turbo Mode)
+
+### 6.1 การตั้งค่าที่แนะนำ: เปิด "Turbo Mode" (ลดป๊อปอัปขออนุมัติซ้ำซ้อน)
+
+- **ทำไมควรเปิด Turbo Mode:** เวิร์กโฟลว์นี้มีเมนูคลิก **`/approve`** (`ask_question`) คุมการอนุมัติระดับแผนก่อนแก้ไฟล์ และมีฮุค **`PreToolUse`** คอยบล็อกคำสั่งอันตราย (ไม่มี Backup, สร้าง Git Branch โดยพลการ, คำสั่ง Git ล้างงาน, ลบ `artifacts/`) อยู่แล้ว หากไม่ได้เปิด **Turbo Mode** แอป Antigravity จะเด้งถามขออนุมัติซ้ำทุกครั้งที่ AI รันคำสั่งสำรองไฟล์, รันเทสต์, หรือรันตรวจสุขภาพ
+- **ผลลัพธ์เมื่อเปิด Turbo Mode:** คุณตรวจและคลิกอนุมัติแผนเพียง **ครั้งเดียว** ผ่านเมนู `/approve` จากนั้น AI จะรันคำสั่ง Backup, ทดสอบ, และตรวจสอบต่อเนื่องได้ลื่นไหลโดยไม่เด้งถามซ้ำซ้อน
+- **ข้อควรระวังด้านความปลอดภัย:** คงการทำงานของ `.agents/hooks.json` (`PreToolUse`) ไว้เสมอ เพื่อให้ด่านบล็อกคำสั่งอันตรายยังทำงานอัตโนมัติแม้เปิด Turbo Mode และอ่านแผนในเมนู `/approve` ให้ครบก่อนคลิกอนุมัติทุกครั้ง
+
+### 6.2 วิธีเพิ่ม Agent ใหม่ (`.agents/agents/<name>.md`)
+
+- **วิธีที่ง่ายที่สุด (สั่งผ่านแชต):** พิมพ์บอก Antigravity ได้เลยว่า *"ช่วยเพิ่ม Agent ใหม่ชื่อ `@<name>` สำหรับงาน `<หน้าที่>` ให้ครบสคีมา 10 องค์ประกอบ อัปเดต `AGENTS.md` และรัน `inspect --mode quick`"*
+- **เช็กลิสต์เมื่อสร้างเอง (ต้องผ่าน `verify_workflow.py`):**
+  1. สร้างไฟล์ `.agents/agents/<name>.md` (`UTF-8` ปลอด BOM, ใช้ Relative Path เท่านั้น) ให้ครบ **`10` องค์ประกอบ**:
+     - ส่วนหัว YAML: `name`, `description`, `tools` *(ห้ามว่าง เฉพาะเครื่องมือที่มีจริง และ **ห้าม** ใส่ `swarm` ใน `tools:`)*, `subagent: true`, `mainAgent: true`, `model` *(ใช้ได้เฉพาะ `inherit`, `flash_lite`, `flash`, หรือ `pro`)*, `commandExecutionPolicy` *(`auto`, `sandbox`, หรือ `off`)*, และ `skills` *(ระบุเฉพาะชื่อโฟลเดอร์สกิลที่มีอยู่จริง)*
+     - ส่วนเนื้อหา Markdown: `# System Prompt` และ `# Review Guidelines`
+  2. เพิ่มบทบาทใหม่ลงในตารางทีม 2 พูลใน [AGENTS.md](./AGENTS.md) §7 และอัปเดตตัวเลขจำนวนเอเจนต์ (เช่น `4` → `5` Agents)
+  3. รัน `python .agents/scripts/workflow_ops.py inspect --mode quick` ยืนยัน `Exit 0`
+
+### 6.3 วิธีเพิ่มกฎใหม่ (Rules)
+
+ยึดหลัก **Progressive Disclosure** (เขียนกฎครั้งเดียวให้ถูกที่ ห้ามก๊อปปี้ข้อความซ้ำหลายไฟล์):
+- **กฎสากลที่ต้องใช้ทุกเทิร์น:** เพิ่ม `1` ข้อย่อยสั้นๆ ใน [AGENTS.md](./AGENTS.md) (§3, §6, หรือ §9) โดยคุมขนาด `AGENTS.md` ให้ `<= 24,000` bytes
+- **กฎรายละเอียดเฉพาะงาน:** เพิ่มในไฟล์ที่ตรงหมวดใต้ `.agents/rules/`:
+  - [coding-and-safety.md](./.agents/rules/coding-and-safety.md) — สุขอนามัยโค้ด, ขอบเขตความเสียหาย, Backup/Rollback
+  - [commands-and-tools.md](./.agents/rules/commands-and-tools.md) — คำสั่ง CLI, ฮุค, การดูแล `artifacts/` และ `backup/`
+  - [agents-and-handoff.md](./.agents/rules/agents-and-handoff.md) — การอนุมัติ, เมนูคลิก, `/handoff`, สคีมาเอเจนต์
+- **สร้างหมวดกฎใหม่:** สร้างไฟล์ `.agents/rules/<topic>.md` แล้วเพิ่มแถวลิงก์ใน [.agents/rules/rules.md](./.agents/rules/rules.md)
+- รัน `python .agents/scripts/workflow_ops.py inspect --mode quick` (`Exit 0`) เพื่อตรวจ `BOM=False` และลิงก์ไม่เสีย
+
+### 6.4 วิธีเพิ่มข้อห้ามและเกราะป้องกัน (Restrictions — ระดับ Prompt vs ระดับฮุคอัตโนมัติ)
+
+เลือกระดับการบังคับใช้ตามความเสี่ยง:
+1. **ข้อห้ามระดับ Prompt (กติกาพฤติกรรม):**
+   - เพิ่มข้อห้ามเฉพาะโดเมนหรือรายการห้ามตัดทอนลงใน [AGENTS.md](./AGENTS.md) §6 (`Hard Constraints`), [.agents/rules/coding-and-safety.md](./.agents/rules/coding-and-safety.md), และ [.agents/skills/project-tasks/SKILL.md](./.agents/skills/project-tasks/SKILL.md) §3 (`Domain Constraints` / `Never Cut List`)
+2. **ข้อห้ามระดับฮุคอัตโนมัติ (`PreToolUse` — บังคับได้จริงแม้เปิด Turbo Mode):**
+   - **บล็อกคำสั่งเทอร์มินัลอันตรายอัตโนมัติ:** เพิ่มรูปแบบ Regex ลงใน `FORBIDDEN_COMMAND_REGEX` (หรือรายการบล็อก) ใน [.agents/scripts/workflow_hooks.py](./.agents/scripts/workflow_hooks.py)
+   - **บังคับ Pre-Action Backup เพิ่มเติมกับไฟล์/โฟลเดอร์สำคัญ:** เพิ่มพาธสัมพัทธ์ลงใน `PROTECTED_PATHS` ใน [.agents/scripts/workflow_hooks.py](./.agents/scripts/workflow_hooks.py)
+   - **เขียน Unit Test ยืนยัน:** เพิ่มเคสทดสอบใน [.agents/scripts/test_workflow_ops_and_hooks.py](./.agents/scripts/test_workflow_ops_and_hooks.py) ยืนยันว่าคำสั่งต้องห้ามคืนค่า `decision == "deny"` แล้วรัน `python .agents/scripts/workflow_ops.py inspect --mode quick` (`Exit 0`)
+
+### 6.5 วิธีเพิ่ม Skill ใหม่ (`.agents/skills/<skill-name>/SKILL.md`)
+
+1. **ตรวจไม่ให้ซ้ำกับคำสั่งระบบของ Harness ก่อน:** **ห้าม** สร้างสกิลที่ทำหน้าที่ซ้ำกับคำสั่งในตัวของ Antigravity (`/plan`, `/grill-me`, `/compact`, `/learn`, `/boost`, `/teamwork`, `/schedule`, `/automation`)
+2. **สร้างไฟล์สกิล:** สร้าง `.agents/skills/<skill-name>/SKILL.md` (`<= 300` บรรทัด, `BOM=False`, ใช้ Relative Path เท่านั้น) พร้อมส่วนหัว YAML:
+   ```yaml
+   ---
+   name: <skill-name>
+   description: "คำอธิบายสั้น 1 บรรทัดว่าควรโหลดสกิลนี้เมื่อใด"
+   ---
+   ```
+3. **เชื่อมตัวอ้างอิงให้ครบ 100% (`verify_workflow.py` บังคับตรวจ):**
+   - เพิ่ม `<skill-name>` ลงใน `skills:` ของไฟล์ `.agents/agents/*.md` อย่างน้อย 1 ไฟล์ (เพื่อไม่ให้เกิดข้อผิดพลาด Orphan Skill)
+   - เพิ่มลิงก์ไปยัง `.agents/skills/<skill-name>/SKILL.md` ใน [AGENTS.md](./AGENTS.md) §8 และอัปเดตตัวเลขจำนวนสกิล (เช่น `4` → `5` Skills)
+4. **ตรวจความสมบูรณ์:** รัน `python .agents/scripts/workflow_ops.py inspect --mode quick` ยืนยัน `Exit 0`

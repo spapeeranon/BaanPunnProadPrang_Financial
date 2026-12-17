@@ -31,6 +31,7 @@ import {
 import {
   calculateAgeFromBirthDate,
   calculateMemberProjection,
+  formatDateTimeTH,
   formatTHB,
   getAssetThbValue,
   getMemberAge,
@@ -80,9 +81,12 @@ export default function FamilyFinancialTracker() {
   const [activeModuleTab, setActiveModuleTab] = useState<ModuleTab>('assets');
   const [usdToThbRate, setUsdToThbRate] = useState<number>(INITIAL_USD_TO_THB_RATE);
   const [usdRateInput, setUsdRateInput] = useState<string>(INITIAL_USD_TO_THB_RATE.toFixed(2));
+  const [btcUsdPrice, setBtcUsdPrice] = useState<number | null>(null);
+  const [btcUsdSource, setBtcUsdSource] = useState<string | null>(null);
+  const [stockPriceUpdatedAt, setStockPriceUpdatedAt] = useState<string | null>(null);
+  const [btcPriceUpdatedAt, setBtcPriceUpdatedAt] = useState<string | null>(null);
   const [isRefreshingPrices, setIsRefreshingPrices] = useState<boolean>(false);
   const [priceFlashKey, setPriceFlashKey] = useState<number>(0);
-  const [lastUpdatedText, setLastUpdatedText] = useState<string>('วันนี้');
 
   // Toast State
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -229,18 +233,60 @@ export default function FamilyFinancialTracker() {
       setExpenseProjections(normalized.expenseProjections);
       setUsdToThbRate(normalized.usdToThbRate);
       setUsdRateInput(normalized.usdToThbRate.toFixed(2));
+
+      const latestStockTs = normalized.assets
+        .filter((a) => (a.categoryId === 'us_stock' || a.categoryId === 'thai_stock') && a.priceUpdatedAt)
+        .map((a) => a.priceUpdatedAt as string)
+        .sort()
+        .pop();
+      if (latestStockTs) {
+        setStockPriceUpdatedAt((prev) => prev ?? latestStockTs);
+      }
+
+      const btcAssets = normalized.assets.filter((a) => a.categoryId === 'btc');
+      const latestBtcAsset = btcAssets
+        .filter((a) => a.priceUpdatedAt)
+        .sort((a, b) => (a.priceUpdatedAt || '').localeCompare(b.priceUpdatedAt || ''))
+        .pop();
+      const fallbackBtcAsset = latestBtcAsset || btcAssets[0];
+      if (fallbackBtcAsset && fallbackBtcAsset.currency === 'USD' && fallbackBtcAsset.price > 0) {
+        setBtcUsdPrice((prev) => prev ?? fallbackBtcAsset.price);
+        if (fallbackBtcAsset.priceSource) {
+          setBtcUsdSource((prev) => prev ?? fallbackBtcAsset.priceSource ?? null);
+        }
+      }
+      if (latestBtcAsset?.priceUpdatedAt) {
+        setBtcPriceUpdatedAt((prev) => prev ?? latestBtcAsset.priceUpdatedAt ?? null);
+      }
     },
     []
   );
 
-  const updateTimestamp = useCallback(() => {
-    const now = new Date();
-    setLastUpdatedText(`วันนี้, ${now.toLocaleTimeString('th-TH')} น.`);
-  }, []);
-
   useEffect(() => {
-    updateTimestamp();
-  }, [updateTimestamp]);
+    if (isInitializing) return;
+    let cancelled = false;
+
+    async function fetchInitialBtcQuote() {
+      try {
+        const res = await fetch('/api/market-prices', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled) return;
+        if (data?.btcUsd && typeof data.btcUsd.price === 'number' && data.btcUsd.price > 0) {
+          setBtcUsdPrice(data.btcUsd.price);
+          setBtcUsdSource(data.btcUsd.source || 'CoinGecko / Binance');
+          setBtcPriceUpdatedAt(data.fetchedAt || data.btcUsd.asOf || new Date().toISOString());
+        }
+      } catch {
+        return;
+      }
+    }
+
+    fetchInitialBtcQuote();
+    return () => {
+      cancelled = true;
+    };
+  }, [isInitializing]);
 
   const showToast = useCallback((message: string, isError = false) => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -602,6 +648,35 @@ export default function FamilyFinancialTracker() {
         })
       );
 
+      const fetchedTimestamp = data.fetchedAt || new Date().toISOString();
+      const stockCategoryIds = new Set(['us_stock', 'thai_stock']);
+      let updatedStockCount = 0;
+      let updatedBtcCount = 0;
+
+      for (const a of marketAssets) {
+        const updated = resultById.get(a.id);
+        if (updated && typeof updated.price === 'number' && updated.price > 0) {
+          if (stockCategoryIds.has(a.categoryId)) updatedStockCount += 1;
+          if (a.categoryId === 'btc') updatedBtcCount += 1;
+        }
+      }
+
+      if (updatedStockCount > 0) {
+        setStockPriceUpdatedAt(fetchedTimestamp);
+      }
+
+      let btcNote = '';
+      if (data.btcUsd && typeof data.btcUsd.price === 'number' && data.btcUsd.price > 0) {
+        setBtcUsdPrice(data.btcUsd.price);
+        setBtcUsdSource(data.btcUsd.source || 'CoinGecko / Binance');
+        setBtcPriceUpdatedAt(fetchedTimestamp);
+        btcNote = ` • BTC $${data.btcUsd.price.toLocaleString('en-US', {
+          maximumFractionDigits: 2,
+        })}`;
+      } else if (updatedBtcCount > 0) {
+        setBtcPriceUpdatedAt(fetchedTimestamp);
+      }
+
       let fxNote = '';
       if (data.usdToThb && typeof data.usdToThb.rate === 'number' && data.usdToThb.rate > 0) {
         setUsdToThbRate(data.usdToThb.rate);
@@ -610,9 +685,8 @@ export default function FamilyFinancialTracker() {
       }
 
       setPriceFlashKey((k) => k + 1);
-      updateTimestamp();
       showToast(
-        `อัปเดตราคาจริงสำเร็จ ${updatedCount}/${marketAssets.length} รายการ${fxNote}`
+        `อัปเดตราคาจริงสำเร็จ ${updatedCount}/${marketAssets.length} รายการ${fxNote}${btcNote}`
       );
 
       if (missingLabels.length > 0) {
@@ -717,6 +791,17 @@ export default function FamilyFinancialTracker() {
     setAssets((prev) =>
       isEdit ? prev.map((x) => (x.id === payload.id ? payload : x)) : [payload, ...prev]
     );
+    if (payload.priceUpdatedAt) {
+      if (payload.categoryId === 'us_stock' || payload.categoryId === 'thai_stock') {
+        setStockPriceUpdatedAt(payload.priceUpdatedAt);
+      } else if (payload.categoryId === 'btc') {
+        setBtcPriceUpdatedAt(payload.priceUpdatedAt);
+        if (payload.currency === 'USD' && payload.price > 0) {
+          setBtcUsdPrice(payload.price);
+          if (payload.priceSource) setBtcUsdSource(payload.priceSource);
+        }
+      }
+    }
     setAssetModalOpen(false);
     setEditingAsset(null);
     showToast('บันทึกข้อมูลสินทรัพย์เรียบร้อย');
@@ -1066,6 +1151,27 @@ export default function FamilyFinancialTracker() {
                 <span className="text-slate-500">฿</span>
               </div>
 
+              <div
+                key={`btc-usd-${priceFlashKey}`}
+                title={btcUsdSource ? `แหล่งข้อมูล: ${btcUsdSource}` : 'ราคา BTC/USD ล่าสุด'}
+                className={`flex items-center gap-1.5 bg-amber-50 px-2.5 py-1.5 rounded-xl border border-amber-200 text-xs ${
+                  priceFlashKey > 0 ? 'price-flash' : ''
+                }`}
+              >
+                <span className="text-amber-700 font-medium">
+                  <i className="fa-brands fa-btc text-amber-500 mr-1" />
+                  BTC/USD:
+                </span>
+                <span className="font-bold text-slate-900">
+                  {btcUsdPrice !== null
+                    ? `$${btcUsdPrice.toLocaleString('en-US', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}`
+                    : '--'}
+                </span>
+              </div>
+
               {/* Refresh Market Prices */}
               <button
                 type="button"
@@ -1271,9 +1377,21 @@ export default function FamilyFinancialTracker() {
             </div>
           </div>
           <div className="flex items-center gap-3 border-t sm:border-t-0 pt-2.5 sm:pt-0 border-slate-100">
-            <div className="text-left sm:text-right">
-              <span className="text-[11px] text-slate-400 block">อัปเดตราคาตลาดล่าสุด</span>
-              <span className="text-xs font-medium text-slate-600">{lastUpdatedText}</span>
+            <div className="text-left sm:text-right space-y-0.5">
+              <div className="text-[11px] text-slate-500">
+                <i className="fa-solid fa-chart-line text-blue-500 mr-1" />
+                ดึงราคาหุ้นล่าสุด:{' '}
+                <span className="font-semibold text-slate-700">
+                  {formatDateTimeTH(stockPriceUpdatedAt)}
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500">
+                <i className="fa-brands fa-btc text-amber-500 mr-1" />
+                ดึงราคา BTC ล่าสุด:{' '}
+                <span className="font-semibold text-slate-700">
+                  {formatDateTimeTH(btcPriceUpdatedAt)}
+                </span>
+              </div>
             </div>
           </div>
         </div>

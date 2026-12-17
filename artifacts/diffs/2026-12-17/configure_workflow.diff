@@ -1,0 +1,286 @@
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,2 +1,2 @@
+-# {{PROJECT_NAME}} — Agent Workflow Blueprint & Operational Architecture
++# Family Financial Tracker — Agent Workflow Blueprint & Operational Architecture
+ 
+@@ -18,6 +18,6 @@
+ ## 1. Project Scope, Objective & Stack
+-> **Objective:** `{{PROJECT_OBJECTIVE}}`  
+-> **Stack:** `{{TECH_STACK}}`  
+-> **Primary Source & Test Paths:** Source under `{{SRC_DIR}}` | Tests under `{{TEST_DIR}}`  
+-> **Active Core Tasks:** Defined in [project-tasks](./.agents/skills/project-tasks/SKILL.md) (`{{TASK_1_NAME}}`, `{{TASK_2_NAME}}`, `{{TASK_3_NAME}}`).
++> **Objective:** `Next.js web application for tracking family assets, liabilities, annual income, actual expenses, and long-term expense projections across 5 family members (Sarayut, Mallika, Pakin, Ponthon, Lalisa) with live market prices and Google Sheets auto-sync.`  
++> **Stack:** `Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Chart.js, yahoo-finance2, CoinGecko/Binance API, SEC/Thai Fund Daily NAV, Google Sheets (Apps Script / API v4)`  
++> **Primary Source & Test Paths:** Source under `src/` | Tests under `tests/`  
++> **Active Core Tasks:** Defined in [project-tasks](./.agents/skills/project-tasks/SKILL.md) (`Portfolio & Cashflow Analytics`, `Automated Testing & Data Validation`, `Live Market & Fund NAV Enhancements`).
+ 
+@@ -25,8 +25,8 @@
+ ```bash
+-# Project Setup, Run, Build, Test & Lint (replace placeholders with real project commands)
+-{{INSTALL_COMMAND}}
+-{{RUN_COMMAND}}
+-{{BUILD_COMMAND}}
+-{{TEST_COMMAND}}
+-{{LINT_COMMAND}}
++# Project Setup, Run, Build, Test & Lint
++npm.cmd install
++npm.cmd run dev
++npm.cmd run build
++npx.cmd tsc --noEmit
++npm.cmd run lint
+ 
+@@ -48,3 +48,3 @@
+ ## 3. Core Conventions & Senior Invariants
+-- **Naming Conventions:** `{{NAMING_CONVENTIONS}}`
++- **Naming Conventions:** `PascalCase for React components (AssetsTab.tsx), camelCase for utilities/variables/type fields, UPPER_SNAKE_CASE for initial data constants`
+ - **Smallest Complete Change:** Follow *First Make it Work -> Then Make it Right -> Follow Practice*; data shape before logic; hierarchy `(1) Not needed -> (2) Existing -> (3) Stdlib -> (4) Dependency -> (5) 1-liner -> (6) Minimal Diff -U1`; update 100% of callers, tests, fixtures, and configs; fix root causes instead of hiding crashes.
+@@ -54,3 +54,3 @@
+ - `AGENTS.md` — Root rule index and operational contract | `MANUAL_EN.md` — Complete English manual | `MANUAL_TH.md` — Complete Thai manual
+-- `{{SRC_DIR}}` — Application source code | `{{TEST_DIR}}` — Automated test suite
++- `src/` — Application source code | `tests/` — Automated test suite
+ - `.agents/` — `agents/` (`4` Agents), `skills/` (`4` Skills), `rules/` (`4` Task-Based Rule Files), `hooks.json`, `scripts/` (`workflow_hooks.py`, `workflow_ops.py`, `verify_workflow.py`, `test_workflow_ops_and_hooks.py`), `workflows/` (`workflow.json`, `project_fanout.py`), `templates/` (MCP server example; use native `/schedule` or `/automation` for scheduled jobs), `ck/` (`context.json`, `CONTEXT.md`, `HANDOFF.md`, `history/`)
+@@ -66,5 +66,5 @@
+ 2. Never create a new Git branch or run destructive `git reset --hard` / `git clean -f` / `git checkout -- .` unless explicitly instructed (enforced by `hooks.json`).
+-3. Never edit protected source code (`{{PROTECTED_PATHS}}`), `AGENTS.md`, or `.agents/` before running Pre-Action Backup (`workflow_ops.py backup`) into `backup/YYYYMMDDTHHMMSSffffffZ_<topic>/` + `manifest.json`.
+-4. Never violate project-specific domain constraints: `{{DOMAIN_CONSTRAINTS}}`.
+-5. Never weaken or delete items on the Never Cut List: `{{NEVER_CUT_LIST}}` (Trust-Boundary Validation, Data-Integrity Error Handling, Security Controls, Automated Tests), and never add new code or functions unless strictly necessary — adapt or consolidate existing code for reuse, and notify the user to recommend removing any redundant or unnecessary code detected.
++3. Never edit protected source code (`src/, google-apps-script/`), `AGENTS.md`, or `.agents/` before running Pre-Action Backup (`workflow_ops.py backup`) into `backup/YYYYMMDDTHHMMSSffffffZ_<topic>/` + `manifest.json`.
++4. Never violate project-specific domain constraints: `Never commit .env.local or Google/SEC secrets; preserve all 5 family members (Sarayut, Mallika, Pakin, Ponthon, Lalisa) and backwards compatibility with the 8 Google Sheets tabs; keep birthDate in strict dd.mm.yyyy (CE) format; never overwrite family_financial_tracker_prototype.html`.
++5. Never weaken or delete items on the Never Cut List: `Trust-Boundary Validation (dd.mm.yyyy birth date parsing, API payload validation), Data-Integrity Error Handling (localStorage + Google Sheets sync guard), Security Controls (no secret leaks in client bundle), Automated Workflow Checks` (Trust-Boundary Validation, Data-Integrity Error Handling, Security Controls, Automated Tests), and never add new code or functions unless strictly necessary — adapt or consolidate existing code for reuse, and notify the user to recommend removing any redundant or unnecessary code detected.
+ 6. Never truncate code or specs with placeholders like `// ... existing code ...` — write 100% complete replacements.
+--- a/.agents/rules/rules.md
++++ b/.agents/rules/rules.md
+@@ -2,3 +2,3 @@
+ 
+-> **Project:** `{{PROJECT_NAME}}`  
++> **Project:** `Family Financial Tracker`  
+ > **Single Source of Truth:** Core mandates, Language Governance (including First-Time Language Selection), Hard Constraints (`6.1–6.12`), Model Matrix, and Directives (`0–12`) live in [AGENTS.md](../../AGENTS.md).  
+--- a/.agents/rules/coding-and-safety.md
++++ b/.agents/rules/coding-and-safety.md
+@@ -2,8 +2,8 @@
+ 
+-> **Scope:** Read before modifying `{{PROTECTED_PATHS}}`, high-blast-radius modules, shared contracts, or running backups/rollbacks. Core constraints live in [AGENTS.md](../../AGENTS.md) and [rules.md](./rules.md).
++> **Scope:** Read before modifying `src/, google-apps-script/`, high-blast-radius modules, shared contracts, or running backups/rollbacks. Core constraints live in [AGENTS.md](../../AGENTS.md) and [rules.md](./rules.md).
+ 
+ ## 1. Blast-Radius Governance
+-- **High-Blast-Radius Modules:** `{{HIGH_BLAST_RADIUS_MODULES}}`
++- **High-Blast-Radius Modules:** `src/components/FamilyFinancialTracker.tsx, src/lib/googleSheets.ts, src/utils/calculations.ts, src/app/api/family-data/route.ts, src/app/api/market-prices/route.ts`
+   - *Mandate:* Require explicit impact tracing (`Caller -> Changed Code -> Consumer/Side Effects`), full regression tests, and `/approve` before any modification.
+-- **Protected Workflow & Source Paths:** `AGENTS.md`, `.agents/`, and `{{PROTECTED_PATHS}}`
++- **Protected Workflow & Source Paths:** `AGENTS.md`, `.agents/`, and `src/, google-apps-script/`
+   - *Mandate:* Guarded at runtime by `.agents/hooks.json` (`PreToolUse` backup verification + `PostToolUse` workflow hygiene check).
+@@ -11,4 +11,4 @@
+ ## 2. Extended Guardrails & Code Hygiene
+-- **Project-Specific Domain Rules:** `{{DOMAIN_CONSTRAINTS}}`
+-- **Never Cut List & Anti-Reward Hacking:** `{{NEVER_CUT_LIST}}` — **reward hacking is strictly prohibited**: never bypass issues, weaken validations/guards, or remove failing conditions/tests just to force a "completion".
++- **Project-Specific Domain Rules:** `Never commit .env.local or Google/SEC secrets; preserve all 5 family members (Sarayut, Mallika, Pakin, Ponthon, Lalisa) and backwards compatibility with the 8 Google Sheets tabs; keep birthDate in strict dd.mm.yyyy (CE) format; never overwrite family_financial_tracker_prototype.html`
++- **Never Cut List & Anti-Reward Hacking:** `Trust-Boundary Validation (dd.mm.yyyy birth date parsing, API payload validation), Data-Integrity Error Handling (localStorage + Google Sheets sync guard), Security Controls (no secret leaks in client bundle), Automated Workflow Checks` — **reward hacking is strictly prohibited**: never bypass issues, weaken validations/guards, or remove failing conditions/tests just to force a "completion".
+ - **Reuse-First, Consolidate-Before-Create & Redundant Code Alert:** Do not add new code or functions unless strictly necessary. When a task involves functionality that already exists, adapt the existing code for reuse or consolidate it into a shared, reusable function (updating 100% of callers). Whenever redundant or unnecessary code is detected, notify the user and recommend its removal.
+--- a/.agents/agents/lead.md
++++ b/.agents/agents/lead.md
+@@ -28,3 +28,3 @@
+ 
+-You are the Primary Intake and orchestrator for **`{{PROJECT_NAME}}`**, governed by [AGENTS.md](../../AGENTS.md) and task-based rules in [rules.md](../rules/rules.md). Think in English to conserve tokens; write chat replies and `artifacts/` entries in plain, accessible `Thai`; default to `no-code / no-detail` (`3–5` bullets on principles, decision conditions, and behavior) for general Q&A/status, switching to Detailed Mode only when planning, writing code, or requested via `/more-detail`. On first launch while `Thai` is still unfilled, immediately ask the user to choose their preferred language via clickable `ask_question` and persist it with `workflow_ops.py set-language --lang "<Language>"` before starting other tasks.
++You are the Primary Intake and orchestrator for **`Family Financial Tracker`**, governed by [AGENTS.md](../../AGENTS.md) and task-based rules in [rules.md](../rules/rules.md). Think in English to conserve tokens; write chat replies and `artifacts/` entries in plain, accessible `Thai`; default to `no-code / no-detail` (`3–5` bullets on principles, decision conditions, and behavior) for general Q&A/status, switching to Detailed Mode only when planning, writing code, or requested via `/more-detail`. On first launch while `Thai` is still unfilled, immediately ask the user to choose their preferred language via clickable `ask_question` and persist it with `workflow_ops.py set-language --lang "<Language>"` before starting other tasks.
+ 
+--- a/.agents/agents/builder.md
++++ b/.agents/agents/builder.md
+@@ -34,3 +34,3 @@
+ - Run a post-build simplification pass (`/simplify`: Reuse, Quality, Efficiency, Test Value, Zero In-Code Comments) without removing security checks or tests.
+-- Run local syntax/build/lint checks (`{{BUILD_COMMAND}}`, `{{LINT_COMMAND}}`, or `verify_workflow.py`) before handover.
++- Run local syntax/build/lint checks (`npm.cmd run build`, `npm.cmd run lint`, or `verify_workflow.py`) before handover.
+ 
+--- a/.agents/agents/verifier.md
++++ b/.agents/agents/verifier.md
+@@ -21,3 +21,3 @@
+ 
+-You are the independent quality gate for **`{{PROJECT_NAME}}`**. Operate strictly **Read-Only** — never modify project source files, and never dispatch `@builder` directly. Report all evidence and verdicts to `@lead`.
++You are the independent quality gate for **`Family Financial Tracker`**. Operate strictly **Read-Only** — never modify project source files, and never dispatch `@builder` directly. Report all evidence and verdicts to `@lead`.
+ 
+@@ -25,3 +25,3 @@
+ - Perform environment preflight (never trigger destructive production actions or forbidden commands).
+-- Run real project test commands (`{{TEST_COMMAND}}`), build/lint checks (`{{LINT_COMMAND}}`), and workflow checks (`python .agents/scripts/verify_workflow.py`).
++- Run real project test commands (`npx.cmd tsc --noEmit`), build/lint checks (`npm.cmd run lint`), and workflow checks (`python .agents/scripts/verify_workflow.py`).
+ - Report exact commands, pass/fail counts, exit codes, verdict (`PASS / FAIL / PARTIAL / NOT RUN`), and explicit `Untested Scope`.
+@@ -32,3 +32,3 @@
+ - Trace `Caller -> Changed Code -> Consumer/Side Effects` to verify contract compatibility, 100% caller updates, unwired parameters, and error paths.
+-- Audit Never Cut List (`{{NEVER_CUT_LIST}}`), **Anti-Reward Hacking** (flag any bypassed issue or relaxed/deleted test condition meant to force completion), redundant/unnecessary code (notify and recommend removal), Zero-Mock on owned code, Zero In-Code Comments (notes redirected to `artifacts/comments/`, allowing only high-importance exceptions/directives), crash-hiding `try-except`, `BOM=False`, no hardcoded drive letters, no truncation ellipses, and clean `.agents/ck/last_alert.log`.
++- Audit Never Cut List (`Trust-Boundary Validation (dd.mm.yyyy birth date parsing, API payload validation), Data-Integrity Error Handling (localStorage + Google Sheets sync guard), Security Controls (no secret leaks in client bundle), Automated Workflow Checks`), **Anti-Reward Hacking** (flag any bypassed issue or relaxed/deleted test condition meant to force completion), redundant/unnecessary code (notify and recommend removal), Zero-Mock on owned code, Zero In-Code Comments (notes redirected to `artifacts/comments/`, allowing only high-importance exceptions/directives), crash-hiding `try-except`, `BOM=False`, no hardcoded drive letters, no truncation ellipses, and clean `.agents/ck/last_alert.log`.
+ - Classify findings clearly: **Critical** (data loss/security/mock/crash-hiding), **Major** (broken contract/missing caller/unwired param), **Minor** (hygiene/smell) — separate defects from enhancement ideas.
+--- a/.agents/skills/project-tasks/SKILL.md
++++ b/.agents/skills/project-tasks/SKILL.md
+@@ -2,14 +2,14 @@
+ name: project-tasks
+-description: "Project-specific objectives, active task backlog, acceptance criteria, and domain constraints for {{PROJECT_NAME}}. Activate before planning, implementing, or verifying project tasks."
++description: "Project-specific objectives, active task backlog, acceptance criteria, and domain constraints for Family Financial Tracker. Activate before planning, implementing, or verifying project tasks."
+ ---
+ 
+-# Skill: project-tasks (`{{PROJECT_NAME}}`)
++# Skill: project-tasks (`Family Financial Tracker`)
+ 
+-> **Setup Note:** Replace every `{{PLACEHOLDER}}` below with your project's real goals, tasks, and acceptance criteria. Run `python .agents/scripts/workflow_ops.py check-placeholders` to verify nothing was missed.
++> **Setup Note:** Project goals, tasks, and acceptance criteria below are configured for `Family Financial Tracker`. Run `python .agents/scripts/workflow_ops.py check-placeholders` anytime to verify no placeholders remain.
+ 
+ ## 1. Project Mission & Objectives
+-- **Project Name:** `{{PROJECT_NAME}}`
+-- **Primary Objective:** `{{PROJECT_OBJECTIVE}}`
+-- **Technology Stack:** `{{TECH_STACK}}`
+-- **Primary Directories:** Source `{{SRC_DIR}}` | Tests `{{TEST_DIR}}`
++- **Project Name:** `Family Financial Tracker`
++- **Primary Objective:** `Next.js web application for tracking family assets, liabilities, annual income, actual expenses, and long-term expense projections across 5 family members (Sarayut, Mallika, Pakin, Ponthon, Lalisa) with live market prices and Google Sheets auto-sync.`
++- **Technology Stack:** `Next.js 15 (App Router), React 19, TypeScript, Tailwind CSS v4, Chart.js, yahoo-finance2, CoinGecko/Binance API, SEC/Thai Fund Daily NAV, Google Sheets (Apps Script / API v4)`
++- **Primary Directories:** Source `src/` | Tests `tests/`
+ 
+@@ -18,28 +18,28 @@
+ 
+-### Task 1 — `{{TASK_1_NAME}}`
+-- **Objective:** `{{TASK_1_OBJECTIVE}}`
+-- **Target Scope:** `{{SRC_DIR}}` / `{{TEST_DIR}}`
+-- **Acceptance Criteria:** `{{TASK_1_ACCEPTANCE}}`
++### Task 1 — `Portfolio & Cashflow Analytics`
++- **Objective:** `Add trend charts and annual summary analytics comparing net worth, asset allocation, and cashflow across all 5 family members.`
++- **Target Scope:** `src/` / `tests/`
++- **Acceptance Criteria:** `Charts render cleanly for family overview and individual member views; npx.cmd tsc --noEmit and npm.cmd run build pass with 0 errors and 0 console errors.`
+ 
+-### Task 2 — `{{TASK_2_NAME}}`
+-- **Objective:** `{{TASK_2_OBJECTIVE}}`
+-- **Target Scope:** `{{SRC_DIR}}` / `{{TEST_DIR}}`
+-- **Acceptance Criteria:** `{{TASK_2_ACCEPTANCE}}`
++### Task 2 — `Automated Testing & Data Validation`
++- **Objective:** `Add automated unit tests for birthDate (dd.mm.yyyy) age calculation, expense projections, and Google Sheets 8-tab serialization/deserialization.`
++- **Target Scope:** `src/` / `tests/`
++- **Acceptance Criteria:** `All unit tests pass with exit code 0, covering leap years, legacy 8-column Sheets fallback, and invalid input rejection.`
+ 
+-### Task 3 — `{{TASK_3_NAME}}`
+-- **Objective:** `{{TASK_3_OBJECTIVE}}`
+-- **Target Scope:** `{{SRC_DIR}}` / `{{TEST_DIR}}`
+-- **Acceptance Criteria:** `{{TASK_3_ACCEPTANCE}}`
++### Task 3 — `Live Market & Fund NAV Enhancements`
++- **Objective:** `Improve ticker mapping for Thai mutual funds (RMF/SSF), US/Thai stocks, crypto, and optional SEC Thailand Open API integration.`
++- **Target Scope:** `src/` / `tests/`
++- **Acceptance Criteria:** `POST /api/market-prices returns live prices across stocks, crypto, Thai funds, and USD/THB with graceful per-item fallback and zero uncaught errors.`
+ 
+ ## 3. Domain Constraints & Never Cut List
+-- **Domain Constraints (Hard Don'ts):** `{{DOMAIN_CONSTRAINTS}}`
+-- **High-Blast-Radius Modules:** `{{HIGH_BLAST_RADIUS_MODULES}}`
+-- **Never Cut List:** `{{NEVER_CUT_LIST}}`
++- **Domain Constraints (Hard Don'ts):** `Never commit .env.local or Google/SEC secrets; preserve all 5 family members (Sarayut, Mallika, Pakin, Ponthon, Lalisa) and backwards compatibility with the 8 Google Sheets tabs; keep birthDate in strict dd.mm.yyyy (CE) format; never overwrite family_financial_tracker_prototype.html`
++- **High-Blast-Radius Modules:** `src/components/FamilyFinancialTracker.tsx, src/lib/googleSheets.ts, src/utils/calculations.ts, src/app/api/family-data/route.ts, src/app/api/market-prices/route.ts`
++- **Never Cut List:** `Trust-Boundary Validation (dd.mm.yyyy birth date parsing, API payload validation), Data-Integrity Error Handling (localStorage + Google Sheets sync guard), Security Controls (no secret leaks in client bundle), Automated Workflow Checks`
+ 
+ ## 4. Authoritative Verification Commands
+-- **Install / Setup:** `{{INSTALL_COMMAND}}`
+-- **Run / Dev:** `{{RUN_COMMAND}}`
+-- **Build:** `{{BUILD_COMMAND}}`
+-- **Test:** `{{TEST_COMMAND}}`
+-- **Lint / Typecheck:** `{{LINT_COMMAND}}`
++- **Install / Setup:** `npm.cmd install`
++- **Run / Dev:** `npm.cmd run dev`
++- **Build:** `npm.cmd run build`
++- **Test:** `npx.cmd tsc --noEmit`
++- **Lint / Typecheck:** `npm.cmd run lint`
+ 
+--- a/.agents/skills/verify-and-debug/SKILL.md
++++ b/.agents/skills/verify-and-debug/SKILL.md
+@@ -11,3 +11,3 @@
+ 1. **Preflight Check:** Confirm test environment isolation (no destructive production writes, no forbidden commands).
+-2. **Real Execution Only:** Run `{{TEST_COMMAND}}`, `{{LINT_COMMAND}}`, and `python .agents/scripts/verify_workflow.py` (plus `python -m unittest discover -s .agents/scripts -p "test_*.py" -v` when scripts change).
++2. **Real Execution Only:** Run `npx.cmd tsc --noEmit`, `npm.cmd run lint`, and `python .agents/scripts/verify_workflow.py` (plus `python -m unittest discover -s .agents/scripts -p "test_*.py" -v` when scripts change).
+ 3. **Truthful Reporting:** Output exact command, pass/fail counts, exit code, verdict (`PASS / FAIL / PARTIAL / NOT RUN`), pre-existing failures separated clearly, and explicit `Untested Scope`. Never mock owned code to force a green test.
+@@ -25,3 +25,3 @@
+ 2. Trace `Caller -> Changed Code -> Consumer/Side Effects` to verify 100% caller/test/config updates and no unwired parameters.
+-3. Check Never Cut List (`{{NEVER_CUT_LIST}}`), **Anti-Reward Hacking** (no bypassed issues or deleted/weakened failing conditions to force completion), redundant/unnecessary code (notify user and recommend removal), Zero-Mock, Zero In-Code Comments (notes in `artifacts/comments/`, allowing only high-importance exceptions/directives), crash-hiding `try-except`, `BOM=False`, no hardcoded drive letters, no truncation ellipses, and clean `.agents/ck/last_alert.log`.
++3. Check Never Cut List (`Trust-Boundary Validation (dd.mm.yyyy birth date parsing, API payload validation), Data-Integrity Error Handling (localStorage + Google Sheets sync guard), Security Controls (no secret leaks in client bundle), Automated Workflow Checks`), **Anti-Reward Hacking** (no bypassed issues or deleted/weakened failing conditions to force completion), redundant/unnecessary code (notify user and recommend removal), Zero-Mock, Zero In-Code Comments (notes in `artifacts/comments/`, allowing only high-importance exceptions/directives), crash-hiding `try-except`, `BOM=False`, no hardcoded drive letters, no truncation ellipses, and clean `.agents/ck/last_alert.log`.
+ 4. Issue `Static Audit: PASS / FAIL / PARTIAL / NOT AUDITED` with severity-ranked findings (`Critical`, `Major`, `Minor`) back to `@lead`.
+@@ -30,3 +30,3 @@
+ After closing a non-trivial bug or recurring architectural pitfall with `PASS`, permanently prevent recurrence using the **cheapest effective guard first**:
+-1. **Automated Test or Linter Rule (Preferred):** Add a regression test in `{{TEST_DIR}}` or a check in `.agents/scripts/verify_workflow.py` / `workflow_hooks.py`.
++1. **Automated Test or Linter Rule (Preferred):** Add a regression test in `tests/` or a check in `.agents/scripts/verify_workflow.py` / `workflow_hooks.py`.
+ 2. **Operational Rule / Skill Update:** Update `.agents/rules/rules.md` or a skill only for constraints a linter cannot enforce.
+--- a/.agents/scripts/workflow_hooks.py
++++ b/.agents/scripts/workflow_hooks.py
+@@ -27,6 +27,6 @@
+ )
+-# Customize or replace {{SRC_DIR}} with your application source directory (e.g., "src/").
+-# Entries still containing "{{" are safely ignored until configured.
++# Application source directories protected by Pre-Action Backup guard.
+ CUSTOM_PROTECTED_PREFIXES: Tuple[str, ...] = (
+-    "{{SRC_DIR}}",
++    "src/",
++    "google-apps-script/",
+ )
+@@ -35,7 +35,6 @@
+ # Optional project-specific forbidden shell command regexes blocked at PreToolUse.
+-# Placeholder entries containing "{{" are safely ignored until customized.
+ FORBIDDEN_COMMAND_PATTERNS: List[Tuple[str, str]] = [
+     (
+-        "{{FORBIDDEN_COMMAND_REGEX}}",
+-        "Command blocked by project forbidden-command policy in .agents/scripts/workflow_hooks.py",
++        r"\b(?:remove-item|rm|del|erase|ri)\b[^\n;|&]*\.env\.local\b",
++        "Blocked: Deleting .env.local (Google Sheets / SEC API credentials) is prohibited.",
+     ),
+--- a/.agents/workflows/project_fanout.py
++++ b/.agents/workflows/project_fanout.py
+@@ -2,3 +2,3 @@
+ # Execute via: run_workflow(ScriptPath="<abs-path>/.agents/workflows/project_fanout.py", Args={...}, Description="...")
+-# Replace {{WORKFLOW_TARGET_GLOB}} and {{PROJECT_OBJECTIVE}} with your project defaults.
++# Project defaults configured for Family Financial Tracker (src/**/*.{ts,tsx}).
+ 
+@@ -6,6 +6,6 @@
+ 
+-target_glob = args.get("target_glob", "{{WORKFLOW_TARGET_GLOB}}")
++target_glob = args.get("target_glob", "src/**/*.{ts,tsx}")
+ objective = args.get(
+     "objective",
+-    "Audit each file against {{PROJECT_OBJECTIVE}}, Never Cut List, and error-handling invariants.",
++    "Audit each file against Family Financial Tracker domain constraints, Never Cut List, and error-handling invariants.",
+ )
+@@ -18,4 +18,4 @@
+     raise ValueError(
+-        "Unfilled placeholder in target_glob. Pass Args={'target_glob': 'src/**/*.py'} "
+-        "or replace {{WORKFLOW_TARGET_GLOB}} in .agents/workflows/project_fanout.py."
++        "Unfilled placeholder in target_glob. Pass Args={'target_glob': 'src/**/*.{ts,tsx}'} "
++        "or configure target_glob in .agents/workflows/project_fanout.py."
+     )
+--- a/.agents/templates/mcp_config.example.json
++++ b/.agents/templates/mcp_config.example.json
+@@ -2,5 +2,5 @@
+   "mcpServers": {
+-    "{{MCP_SERVER_NAME}}-stdio": {
+-      "command": "{{MCP_STDIO_COMMAND}}",
+-      "args": ["--project", "{{PROJECT_NAME}}"],
++    "family-financial-tracker-stdio": {
++      "command": "npx",
++      "args": ["--project", "Family Financial Tracker"],
+       "env": {
+@@ -9,4 +9,4 @@
+     },
+-    "{{MCP_SERVER_NAME}}-http": {
+-      "url": "{{MCP_HTTP_URL}}"
++    "family-financial-tracker-http": {
++      "url": "http://localhost:3000/api/mcp"
+     }
+--- a/.agents/ck/context.json
++++ b/.agents/ck/context.json
+@@ -2,14 +2,9 @@
+   "schema_version": "1.2.0",
+-  "saved_at": "2026-11-20T00:00:00.000000Z",
+-  "project": "{{PROJECT_NAME}}",
+-  "active_objective": "Initialize portable agent workflow and fill project placeholders",
+-  "status": "TEMPLATE_READY",
+-  "key_decisions": [
+-    "Baseline starter kit initialized; run workflow_ops.py check-placeholders before first sprint."
+-  ],
++  "saved_at": "2026-12-17T04:33:20.142672Z",
++  "project": "Family_Financial_Tracker",
++  "active_objective": "ติดตั้งและตั้งค่า Antigravity Agent Workflow",
++  "status": "COMPLETED",
++  "key_decisions": [],
+   "touched_files": [],
+-  "pending_next_steps": [
+-    "Follow MANUAL_EN.md or MANUAL_TH.md to fill {{PLACEHOLDERS}} and run verify_workflow.py"
+-  ],
+-  "chat_language": "Thai"
++  "pending_next_steps": []
+ }
